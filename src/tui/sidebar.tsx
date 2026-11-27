@@ -23,10 +23,11 @@ export type ListOptions = {
   stateOf: (app: App) => AppState | undefined;
 };
 
-const STATUS_GROUPS = ["Exited", "Running", "Stopped", "Not started"] as const;
+const STATUS_GROUPS = ["Exited", "Blocked", "Running", "Stopped", "Not started"] as const;
 
 function statusGroup(state: AppState | undefined): (typeof STATUS_GROUPS)[number] {
   if (state?.status === "exited") return "Exited";
+  if (state?.status === "blocked") return "Blocked";
   if (isActive(state)) return "Running";
   if (state?.status === "stopped") return "Stopped";
   return "Not started";
@@ -167,6 +168,7 @@ function statusDot(app: App, runner: Runner, busy: ReadonlySet<string>) {
   if (state?.status === "ready") return <Text color="green">●</Text>;
   if (state?.status === "starting") return <Text color="green">◌</Text>;
   if (state?.status === "exited") return <Text color="red">●</Text>;
+  if (state?.status === "blocked") return <Text color="red">⊘</Text>;
   if (busy.has(app.id)) return <Text color="yellow">●</Text>;
   if (state?.status === "stopped") return <Text dimColor>○</Text>;
   return " ";

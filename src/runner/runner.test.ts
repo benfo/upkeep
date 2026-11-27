@@ -3,7 +3,17 @@ import { once } from "node:events";
 import { createServer } from "node:net";
 import { describe, it } from "node:test";
 import { script } from "../testing/fixtures.js";
+import type { App } from "../types.js";
 import { Runner } from "./runner.js";
+
+async function freePort(): Promise<number> {
+  const server = createServer().listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = server.address() as { port: number };
+  server.close();
+  await once(server, "close");
+  return port;
+}
 
 describe("Runner", () => {
   it("records a crash as exited with its code", async () => {
@@ -29,6 +39,59 @@ describe("Runner", () => {
 
     assert.deepEqual(runner.state(server.id), { status: "stopped" });
     assert.equal(crashes, 0);
+  });
+
+  describe("dependencies", () => {
+    const runnerFor = (...apps: App[]) => {
+      const byId = new Map(apps.map((a) => [a.id, a]));
+      return new Runner({ watch: false, lookup: (id) => byId.get(id) });
+    };
+
+    it("starts a dependency that isn't running, and the dependent only once it's ready", async () => {
+      const port = await freePort();
+      const dependency = script("dep", `require('net').createServer().listen(${port}, '127.0.0.1')`, { port });
+      const dependent = script("app", "setInterval(() => {}, 1000)", { dependsOn: ["dep"] });
+      const runner = runnerFor(dependency, dependent);
+      const events: string[] = [];
+      runner.on("starting", (a) => events.push(`starting ${a.id}`));
+      runner.on("ready", (a) => events.push(`ready ${a.id}`));
+
+      try {
+        await runner.start([dependent]);
+        assert.deepEqual(events, ["starting dep", "ready dep", "starting app"]);
+      } finally {
+        await runner.stop();
+      }
+    });
+
+    it("doesn't start a dependent whose dependency crashes", async () => {
+      const dependent = script("app", "process.exit(0)", { dependsOn: ["dep"] });
+      const runner = runnerFor(script("dep", "process.exit(1)"), dependent);
+
+      await runner.start([dependent]);
+
+      assert.deepEqual(runner.state("app"), { status: "blocked", reason: "dep exited (1)" });
+    });
+
+    it("doesn't start an app whose dependency devx can't find", async () => {
+      const dependent = script("app", "process.exit(0)", { dependsOn: ["missing"] });
+      const runner = runnerFor(dependent);
+
+      await runner.start([dependent]);
+
+      assert.deepEqual(runner.state("app"), { status: "blocked", reason: "depends on missing, which devx can't find" });
+    });
+
+    it("doesn't start apps that depend on each other", async () => {
+      const a = script("a", "process.exit(0)", { dependsOn: ["b"] });
+      const b = script("b", "process.exit(0)", { dependsOn: ["a"] });
+      const runner = runnerFor(a, b);
+
+      await runner.start([a]);
+
+      assert.equal(runner.state("a")?.status, "blocked");
+      assert.equal(runner.state("b")?.status, "blocked");
+    });
   });
 
   it("leaves an app alone when its port is already taken", async () => {

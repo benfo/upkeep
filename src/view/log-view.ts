@@ -7,12 +7,18 @@ const COLOURS = [pc.cyan, pc.magenta, pc.yellow, pc.green, pc.blue, pc.red];
 /** Prints every app's output in one stream, each line tagged with the app's name in its own colour. */
 export function attachLogView(runner: Runner, apps: App[]): void {
   const width = Math.min(Math.max(...apps.map((a) => a.name.length)), 24);
-  const tags = new Map(
-    apps.map((app, i) => [app.id, COLOURS[i % COLOURS.length]!(`[${app.name.slice(0, width).padEnd(width)}]`)]),
-  );
-  const tag = (app: App) => tags.get(app.id)!;
+  // Tags are made on first sight, because dependencies the runner starts aren't in `apps`.
+  const tags = new Map<string, string>();
+  const tag = (app: App) => {
+    if (!tags.has(app.id)) {
+      tags.set(app.id, COLOURS[tags.size % COLOURS.length]!(`[${app.name.slice(0, width).padEnd(width)}]`));
+    }
+    return tags.get(app.id)!;
+  };
 
   const pending = new Set(apps.map((a) => a.id));
+  // A dependency starts before its dependents can settle, so adding it here never comes too late.
+  runner.on("starting", (app) => pending.add(app.id));
   const summary: string[] = [];
   const settle = (app: App, line: string) => {
     summary.push(line);
@@ -38,5 +44,10 @@ export function attachLogView(runner: Runner, apps: App[]): void {
   runner.on("exited", (app, code) => {
     console.log(`${tag(app)} ${pc.red(`exited with code ${code}`)}`);
     if (pending.has(app.id)) settle(app, `${pc.red("●")} ${app.name.padEnd(width)} ${pc.red(`exited (${code})`)}`);
+  });
+
+  runner.on("blocked", (app, reason) => {
+    console.log(`${tag(app)} ${pc.red(`not started: ${reason}`)}`);
+    settle(app, `${pc.red("⊘")} ${app.name.padEnd(width)} ${pc.red(reason)}`);
   });
 }

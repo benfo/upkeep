@@ -12,6 +12,8 @@ export type RunnerEvents = {
   alreadyRunning: [app: App];
   exited: [app: App, code: number | null];
   stopped: [app: App];
+  /** Not started because a dependency failed, never became ready, or can't be found. */
+  blocked: [app: App, reason: string];
 };
 
 /** Only apps devx has started this session have a state. */
@@ -19,7 +21,18 @@ export type AppState =
   | { status: "starting" }
   | { status: "ready"; url: string | null }
   | { status: "exited"; code: number | null }
-  | { status: "stopped" };
+  | { status: "stopped" }
+  | { status: "blocked"; reason: string };
+
+export type RunnerOptions = {
+  watch: boolean;
+  /** Finds the apps named in `dependsOn`. Without it, dependencies are ignored. */
+  lookup?: (id: string) => App | undefined;
+  /** How long to wait for a dependency to become ready before giving up on its dependents. */
+  readyTimeoutMs?: number;
+};
+
+const READY_TIMEOUT_MS = 120_000;
 
 export const isActive = (state: AppState | undefined) =>
   state?.status === "starting" || state?.status === "ready";
@@ -41,7 +54,7 @@ export class Runner extends EventEmitter<RunnerEvents> {
   private readonly stoppingIds = new Set<string>();
   private stopping = false;
 
-  constructor(private readonly options: { watch: boolean }) {
+  constructor(private readonly options: RunnerOptions) {
     super();
   }
 
@@ -49,17 +62,109 @@ export class Runner extends EventEmitter<RunnerEvents> {
     return this.states.get(id);
   }
 
+  /** Starts the apps and anything they depend on, each app once its dependencies are ready. */
   async start(apps: App[]): Promise<void> {
-    // Claimed up front so a second batch can't start an app still queued behind this batch's containers.
-    const fresh = apps.filter((a) => !isActive(this.states.get(a.id)));
+    const { all, problems } = this.withDependencies(apps);
+
+    // Claimed up front so a second batch can't start an app still queued behind this batch's dependencies.
+    const fresh = all.filter((a) => !isActive(this.states.get(a.id)));
     for (const app of fresh) this.states.set(app.id, { status: "starting" });
 
-    // Containers usually back the apps (databases, gateways), so they go first.
-    const compose = fresh.filter((a) => a.kind === "compose");
-    const rest = fresh.filter((a) => a.kind !== "compose");
+    // Containers usually back the apps (databases, gateways), so apps without declared dependencies
+    // still wait for this batch's containers to be up, as they always have.
+    const free = (app: App) => !problems.has(app.id) && this.dependenciesOf(app).length === 0;
+    const containers = fresh.filter((a) => a.kind === "compose" && free(a));
+    const containersUp = Promise.all(containers.map((app) => this.startOne(app)));
 
-    await Promise.all(compose.map((app) => this.startOne(app)));
-    await Promise.all(rest.map((app) => this.startOne(app)));
+    await Promise.all([
+      containersUp,
+      ...fresh.filter((a) => !containers.includes(a)).map(async (app) => {
+        const problem = problems.get(app.id);
+        if (problem) return this.block(app, problem);
+        if (free(app) && app.kind !== "compose") await containersUp;
+
+        for (const dependency of this.dependenciesOf(app)) {
+          const failure = await this.whenReady(dependency);
+          if (failure) return this.block(app, failure);
+        }
+        await this.startOne(app);
+      }),
+    ]);
+  }
+
+  private dependenciesOf(app: App): App[] {
+    return (app.dependsOn ?? []).flatMap((id) => this.options.lookup?.(id) ?? []);
+  }
+
+  /** The apps plus everything they depend on, and why any of them can't be started. */
+  private withDependencies(apps: App[]): { all: App[]; problems: Map<string, string> } {
+    const all = new Map<string, App>();
+    const problems = new Map<string, string>();
+    const visiting = new Set<string>();
+    const { lookup } = this.options;
+
+    const visit = (app: App): void => {
+      if (all.has(app.id)) return;
+      if (visiting.has(app.id)) {
+        problems.set(app.id, `${app.name} is part of a dependency cycle`);
+        return;
+      }
+      visiting.add(app.id);
+      for (const id of lookup ? app.dependsOn ?? [] : []) {
+        const dependency = lookup!(id);
+        if (dependency) visit(dependency);
+        else problems.set(app.id, `depends on ${id}, which devx can't find`);
+      }
+      visiting.delete(app.id);
+      all.set(app.id, app);
+    };
+
+    apps.forEach(visit);
+    return { all: [...all.values()], problems };
+  }
+
+  /** Resolves to null once the app is ready, or to the reason it won't be. */
+  private whenReady(app: App): Promise<string | null> {
+    const failure = (state: AppState | undefined): string | null | undefined => {
+      switch (state?.status) {
+        case "ready": return null;
+        case "exited": return `${app.name} exited (${state.code})`;
+        case "stopped": return `${app.name} was stopped`;
+        case "blocked": return `${app.name} couldn't start`;
+        case "starting": return undefined;
+        case undefined: return undefined;
+      }
+    };
+
+    const now = failure(this.states.get(app.id));
+    if (now !== undefined) return Promise.resolve(now);
+    // Not managed by devx, or left alone because its port was already taken.
+    if (!this.states.has(app.id)) {
+      return (app.port ? isPortOpen(app.port) : Promise.resolve(false))
+        .then((open) => (open ? null : `${app.name} isn't running`));
+    }
+
+    return new Promise((resolve) => {
+      const finish = (result: string | null) => {
+        clearTimeout(timer);
+        this.off("ready", onChange).off("exited", onChange).off("stopped", onChange).off("blocked", onChange).off("alreadyRunning", onChange);
+        resolve(result);
+      };
+      const onChange = (changed: App) => {
+        if (changed.id !== app.id) return;
+        // alreadyRunning clears the state: its port answered, which is all a dependent needs.
+        const result = this.states.has(app.id) ? failure(this.states.get(app.id)) : null;
+        if (result !== undefined) finish(result);
+      };
+      const timeoutMs = this.options.readyTimeoutMs ?? READY_TIMEOUT_MS;
+      const timer = setTimeout(() => finish(`${app.name} wasn't ready after ${Math.round(timeoutMs / 1000)}s`), timeoutMs);
+      this.on("ready", onChange).on("exited", onChange).on("stopped", onChange).on("blocked", onChange).on("alreadyRunning", onChange);
+    });
+  }
+
+  private block(app: App, reason: string): void {
+    this.states.set(app.id, { status: "blocked", reason });
+    this.emit("blocked", app, reason);
   }
 
   async stopApp(app: App): Promise<void> {

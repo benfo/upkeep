@@ -59,6 +59,7 @@ export class LogStore {
     runner.on("alreadyRunning", (app) => this.add(app.id, `port ${app.port} is already in use, leaving it alone`, true, "warn"));
     runner.on("exited", (app, code) => this.add(app.id, `exited with code ${code}`, true, code === 0 ? "info" : "error"));
     runner.on("stopped", (app) => this.add(app.id, "stopped", true, "info"));
+    runner.on("blocked", (app, reason) => this.add(app.id, `not started: ${reason}`, true, "error"));
   }
 
   errorCount(appId: string): number {

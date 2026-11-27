@@ -118,11 +118,14 @@ export function Tui({ project, runner, logs, quit }: Props) {
     const onExit = (app: App, code: number | null) => {
       if (code !== 0) showNotice(`${shortName(app.id)} exited with code ${code} · select it and press e for errors`);
     };
+    const onBlocked = (app: App, reason: string) => showNotice(`${shortName(app.id)} not started: ${reason}`);
     runner.on("starting", onStart);
     runner.on("exited", onExit);
+    runner.on("blocked", onBlocked);
     return () => {
       runner.off("starting", onStart);
       runner.off("exited", onExit);
+      runner.off("blocked", onBlocked);
     };
   }, [runner, showNotice]);
 

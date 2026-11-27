@@ -19,4 +19,6 @@ export type App = {
   port: number | null;
   command: string[];
   watchCommand: string[] | null;
+  /** Ids of apps that must be ready before this one starts; they're started too if they aren't running. */
+  dependsOn?: string[];
 };

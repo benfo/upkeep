@@ -32,7 +32,8 @@ export default new Command("start")
       return;
     }
 
-    const runner = new Runner({ watch: options.watch ?? false });
+    const byId = new Map(project.apps.map((a) => [a.id, a]));
+    const runner = new Runner({ watch: options.watch ?? false, lookup: (id) => byId.get(id) });
     if (interactive) return runTui(project, runner, apps);
 
     attachLogView(runner, apps);
