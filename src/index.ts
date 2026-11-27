@@ -1,22 +1,16 @@
 #!/usr/bin/env node
 
 import { Command } from "commander";
-import configCmd from "./commands/config.js";
-import openCmd from "./commands/open.js";
+import ls from "./commands/ls.js";
+import start from "./commands/start.js";
 
 const program = new Command()
   .name("devx")
-  .description("DealX developer CLI")
-  .version("0.1.0")
-  .enablePositionalOptions()
+  .description("Start a project's apps, services and containers from one place")
+  .version("0.2.0")
   .showSuggestionAfterError(true)
   .showHelpAfterError()
-  .configureOutput({
-    // keep errors clean for scripts/CI
-    outputError: (str, write) => write(str),
-  });
-
-program.addCommand(configCmd);
-program.addCommand(openCmd);
+  .addCommand(ls)
+  .addCommand(start);
 
 program.parseAsync(process.argv);
