@@ -6,6 +6,7 @@ import type { Project } from "../discovery/index.js";
 import { isActive, type Runner } from "../runner/runner.js";
 import type { App } from "../types.js";
 import { useBusyPorts, useMouse, useNotice, usePolled } from "./hooks.js";
+import { copyToClipboard, openInEditor, plainText } from "./log-export.js";
 import type { Level, LogStore } from "./log-store.js";
 import { appsOf, buildItems, keyOf, shortName, SidebarRow, visibleWindow, type Selectable } from "./sidebar.js";
 import { Footer, Help, Scrollbar, ViewMenu, type Confirm, type Prompt } from "./widgets.js";
@@ -320,6 +321,23 @@ export function Tui({ project, runner, logs, quit }: Props) {
         const showing = !view.sidebar;
         void setView({ sidebar: showing });
         return setFocus(showing ? "list" : "logs");
+      }
+      case "y": {
+        if (lines.length === 0) return showNotice("No log lines on screen to copy");
+        const count = lines.length;
+        copyToClipboard(plainText(lines, viewIds.size > 1, shortName))
+          .then(() => showNotice(`Copied ${plural(count, "line")}`))
+          .catch((error: Error) => showNotice(`Couldn't copy: ${error.message}`));
+        return;
+      }
+      case "L": {
+        const all = logs.tail(viewIds, level, Number.MAX_SAFE_INTEGER, 0).lines;
+        if (all.length === 0) return showNotice("No log lines to open");
+        const title = combined ? "combined" : selected?.type === "preset" ? selected.name : selected ? shortName(selected.app.id) : "logs";
+        openInEditor(plainText(all, viewIds.size > 1, shortName), title)
+          .then((file) => showNotice(`Opened ${plural(all.length, "line")} from ${file}`))
+          .catch((error: Error) => showNotice(`Couldn't open the logs: ${error.message}`));
+        return;
       }
       case "v": return setOverlay("view");
       case "?": return setOverlay("help");

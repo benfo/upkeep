@@ -83,6 +83,8 @@ const KEYS: [string, string][] = [
   ["R", "rename the selected preset"],
   ["c", "combined logs or the selection's logs"],
   ["e", "log level: all → warnings and errors → errors only"],
+  ["y · L", "copy the log lines on screen · open all of them in VS Code"],
+  ["shift+drag", "select text with the mouse (the terminal's own selection)"],
   ["z", "hide the list so the logs fill the screen"],
   ["v", "view menu: grouping, sorting, running only, hidden, restore"],
   [". · H", "show hidden services · hide or unhide the selected one"],

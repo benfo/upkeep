@@ -16,6 +16,7 @@
   "license": "ISC",
   "description": "Start a project's apps, services and containers from one place",
   "dependencies": {
+    "clipboardy": "^5.3.2",
     "commander": "^14.0.0",
     "execa": "^9.6.0",
     "ink": "^8.0.0",
