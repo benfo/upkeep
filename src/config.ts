@@ -10,13 +10,41 @@ export type CustomApp = { id: string; command: string; cwd?: string; port?: numb
 
 export type AppOverride = { launchProfile?: string; port?: number };
 
+export type Grouping = "folder" | "kind" | "status" | "none";
+export type Sorting = "recent" | "used" | "name" | "status";
+
+/** How the service list looked when last changed, so devx opens the same way. */
+export type ViewSettings = { group: Grouping; sort: Sorting; runningOnly: boolean; sidebar: boolean };
+
+export type Usage = { lastStarted: number; starts: number };
+
 export type DevxConfig = {
   presets: Record<string, string[]>;
   custom: CustomApp[];
   overrides: Record<string, AppOverride>;
+  /** App ids left out of the service list unless hidden apps are shown. */
+  hidden: string[];
+  /** App ids that were running the last time devx quit with something running. */
+  lastSession: string[];
+  /** When true, a plain `devx start` also starts `lastSession`. */
+  restoreLastSession: boolean;
+  view: ViewSettings;
+  /** Per app id, for the recently used and most used sort orders. */
+  usage: Record<string, Usage>;
 };
 
-const EMPTY: DevxConfig = { presets: {}, custom: [], overrides: {} };
+const DEFAULT_VIEW: ViewSettings = { group: "folder", sort: "recent", runningOnly: false, sidebar: true };
+
+const EMPTY: DevxConfig = {
+  presets: {},
+  custom: [],
+  overrides: {},
+  hidden: [],
+  lastSession: [],
+  restoreLastSession: false,
+  view: DEFAULT_VIEW,
+  usage: {},
+};
 
 export async function loadConfig(root: string): Promise<DevxConfig> {
   const file = path.join(root, CONFIG_FILE);
@@ -27,6 +55,11 @@ export async function loadConfig(root: string): Promise<DevxConfig> {
     presets: parsed.presets ?? {},
     custom: parsed.custom ?? [],
     overrides: parsed.overrides ?? {},
+    hidden: parsed.hidden ?? [],
+    lastSession: parsed.lastSession ?? [],
+    restoreLastSession: parsed.restoreLastSession ?? false,
+    view: { ...DEFAULT_VIEW, ...parsed.view },
+    usage: parsed.usage ?? {},
   };
 }
 

@@ -1,14 +1,7 @@
 import { Command } from "commander";
 import pc from "picocolors";
 import { loadProject } from "../discovery/index.js";
-import type { AppKind } from "../types.js";
-
-const KIND_LABELS: Record<AppKind, string> = {
-  dotnet: ".NET",
-  node: "Node",
-  compose: "Compose",
-  custom: "Custom",
-};
+import { KIND_LABELS, type AppKind } from "../types.js";
 
 export default new Command("ls")
   .description("List the apps devx found and the project's presets")
@@ -24,7 +17,8 @@ export default new Command("ls")
       console.log(`\n${pc.bold(KIND_LABELS[kind])}`);
       for (const app of group) {
         const port = app.port ? pc.cyan(`:${app.port}`.padEnd(7)) : " ".repeat(7);
-        console.log(`  ${app.id.padEnd(idWidth)}  ${port} ${pc.dim(app.source)}`);
+        const hidden = config.hidden.includes(app.id) ? pc.yellow(" (hidden)") : "";
+        console.log(`  ${app.id.padEnd(idWidth)}  ${port} ${pc.dim(app.source)}${hidden}`);
       }
     }
 

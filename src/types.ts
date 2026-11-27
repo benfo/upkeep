@@ -1,5 +1,13 @@
 export type AppKind = "dotnet" | "node" | "compose" | "custom";
 
+/** Display names, in the order kinds are listed. */
+export const KIND_LABELS: Record<AppKind, string> = {
+  dotnet: ".NET",
+  node: "Node",
+  compose: "Compose",
+  custom: "Custom",
+};
+
 export type App = {
   id: string;
   kind: AppKind;
