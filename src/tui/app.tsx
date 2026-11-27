@@ -7,14 +7,16 @@ import { isActive, type Runner } from "../runner/runner.js";
 import type { App } from "../types.js";
 import { useBusyPorts, useMouse, useNotice, usePolled } from "./hooks.js";
 import { copyToClipboard, openInEditor, plainText } from "./log-export.js";
+import { fitToHeight, lineAtRow, rowsOf } from "./log-rows.js";
 import type { Level, LogStore } from "./log-store.js";
 import { appsOf, buildItems, keyOf, shortName, SidebarRow, visibleWindow, type Selectable } from "./sidebar.js";
 import { Footer, Help, Scrollbar, ViewMenu, type Confirm, type Prompt } from "./widgets.js";
 
 const COLOURS = ["cyan", "magenta", "yellow", "green", "blue", "red"] as const;
 const SIDEBAR_WIDTH = 44;
-/** Screen row (1-based) of the first list item: border, then the list title. */
+/** Screen rows (1-based) of the first list item and first log line: border, then the pane's title. */
 const FIRST_LIST_ROW = 3;
+const FIRST_LOG_ROW = 3;
 const WHEEL_LINES = 3;
 const DOUBLE_CLICK_MS = 400;
 
@@ -53,6 +55,8 @@ export function Tui({ project, runner, logs, quit }: Props) {
   const [showHidden, setShowHidden] = useState(false);
   const [level, setLevel] = useState<Level>("info");
   const [offset, setOffset] = useState(0);
+  /** The highlighted log line, counted up from the newest line on screen. */
+  const [logCursor, setLogCursor] = useState(0);
   const [stopping, setStopping] = useState(false);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
@@ -96,17 +100,30 @@ export function Tui({ project, runner, logs, quit }: Props) {
   const viewIds: ReadonlySet<string> = combined
     ? pinned.size > 0 ? pinned : new Set(project.apps.map((a) => a.id))
     : new Set(targets.map((a) => a.id));
-  const { lines, total } = logs.tail(viewIds, level, logHeight, offset);
-  const maxOffset = Math.max(total - logHeight, 0);
-  const sidebarWindow = visibleWindow(items, selected, listHeight);
   // Exact widths, because a flex column grows to fit its longest line and would push past the border
   // instead of truncating. Each pane loses 2 columns to its border, 1 to padding and 1 to the scrollbar.
   const listWidth = SIDEBAR_WIDTH - 4;
   const logWidth = Math.max(columns - (view.sidebar ? SIDEBAR_WIDTH : 0) - 4, 10);
+  const multiApp = viewIds.size > 1;
+  const tagOf = (appId: string) => (multiApp ? `[${shortName(appId).slice(0, 16)}] ` : "");
+
+  // Every line takes at least one row, so a pane's height in lines is always enough to fill it.
+  const fetched = logs.tail(viewIds, level, logHeight, offset);
+  const total = fetched.total;
+  const { lines, rows: lineRows } = fitToHeight(
+    fetched.lines,
+    (line) => (view.wrap ? rowsOf(tagOf(line.appId) + line.text, logWidth) : 1),
+    logHeight,
+  );
+  const maxOffset = Math.max(total - lines.length, 0);
+  const cursorRow = Math.min(logCursor, Math.max(lines.length - 1, 0));
+  const cursorLine = lines[lines.length - 1 - cursorRow];
+  const sidebarWindow = visibleWindow(items, selected, listHeight);
 
   const currentKey = selected ? keyOf(selected) : "";
   useEffect(() => {
     if (!combined) setOffset(0);
+    setLogCursor(0);
   }, [currentKey]);
 
   useEffect(() => {
@@ -135,6 +152,13 @@ export function Tui({ project, runner, logs, quit }: Props) {
   const move = (delta: number) => moveTo(selectedIndex + delta);
   /** Positive scrolls back towards older lines. */
   const scroll = (lines: number) => setOffset((o) => Math.min(Math.max(o + lines, 0), maxOffset));
+  /** Moves the highlighted log line, positive meaning older, scrolling once it reaches the pane's edge. */
+  const moveLogCursor = (by: number) => {
+    const room = by > 0 ? lines.length - 1 - cursorRow : cursorRow;
+    const within = Math.min(Math.abs(by), room);
+    setLogCursor(cursorRow + Math.sign(by) * within);
+    if (Math.abs(by) > within) scroll(Math.sign(by) * (Math.abs(by) - within));
+  };
 
   useMouse((event) => {
     const overList = view.sidebar && event.column <= SIDEBAR_WIDTH;
@@ -147,7 +171,11 @@ export function Tui({ project, runner, logs, quit }: Props) {
     if (prompt || confirm) return;
     setOverlay(null);
     setFocus(overList ? "list" : "logs");
-    if (!overList) return;
+    if (!overList) {
+      const clicked = lineAtRow(lineRows, event.row - FIRST_LOG_ROW);
+      if (clicked !== null) setLogCursor(lines.length - 1 - clicked);
+      return;
+    }
 
     const item = sidebarWindow.rows[event.row - FIRST_LIST_ROW];
     if (!item || item.type === "header") return;
@@ -244,6 +272,7 @@ export function Tui({ project, runner, logs, quit }: Props) {
     { key: "g", label: "group by", value: view.group, run: () => setView({ group: NEXT_GROUP[view.group] }) },
     { key: "t", label: "sort by", value: SORT_NAMES[view.sort], run: () => setView({ sort: NEXT_SORT[view.sort] }) },
     { key: "r", label: "running only", value: onOff(view.runningOnly), run: () => setView({ runningOnly: !view.runningOnly }) },
+    { key: "w", label: "wrap log lines", value: onOff(view.wrap), run: () => setView({ wrap: !view.wrap }) },
     { key: ".", label: "hidden services", value: showHidden ? "shown" : "hidden", run: () => setShowHidden((s) => !s) },
     {
       key: "l",
@@ -257,17 +286,30 @@ export function Tui({ project, runner, logs, quit }: Props) {
   const navigate = (input: string, key: Key): boolean => {
     const page = (activeFocus === "list" ? listHeight : logHeight) - 1;
     const half = Math.floor(page / 2);
-    // In the list a step moves the selection; in the logs it scrolls, positive meaning back towards older lines.
-    const step = activeFocus === "list" ? (n: number) => move(-n) : scroll;
+    const inList = activeFocus === "list";
+    // Positive steps go up: the previous service in the list, an older line in the logs.
+    const line = inList ? (n: number) => move(-n) : moveLogCursor;
+    const pageBy = inList ? (n: number) => move(-n) : scroll;
 
-    if (key.upArrow || input === "k") step(1);
-    else if (key.downArrow || input === "j") step(-1);
-    else if (key.pageUp) step(page);
-    else if (key.pageDown) step(-page);
-    else if (key.ctrl && input === "u") step(half);
-    else if (key.ctrl && input === "d") step(-half);
-    else if (key.home || input === "g") activeFocus === "list" ? moveTo(0) : setOffset(maxOffset);
-    else if (key.end || input === "G") activeFocus === "list" ? moveTo(selectable.length - 1) : setOffset(0);
+    if (key.upArrow || input === "k") line(1);
+    else if (key.downArrow || input === "j") line(-1);
+    else if (key.pageUp) pageBy(page);
+    else if (key.pageDown) pageBy(-page);
+    else if (key.ctrl && input === "u") pageBy(half);
+    else if (key.ctrl && input === "d") pageBy(-half);
+    else if (key.home || input === "g") {
+      if (inList) moveTo(0);
+      else {
+        setOffset(maxOffset);
+        setLogCursor(logHeight);
+      }
+    } else if (key.end || input === "G") {
+      if (inList) moveTo(selectable.length - 1);
+      else {
+        setOffset(0);
+        setLogCursor(0);
+      }
+    }
     else if (key.tab || key.leftArrow || key.rightArrow || input === "h" || input === "l") {
       if (view.sidebar) setFocus((f) => (f === "list" ? "logs" : "list"));
     } else return false;
@@ -313,23 +355,30 @@ export function Tui({ project, runner, logs, quit }: Props) {
         return presets.rename(selected.name);
       case "c":
         setCombined((c) => !c);
+        setLogCursor(0);
         return setOffset(0);
       case "e":
         setLevel((l) => NEXT_LEVEL[l]);
+        setLogCursor(0);
         return setOffset(0);
       case "z": {
         const showing = !view.sidebar;
         void setView({ sidebar: showing });
         return setFocus(showing ? "list" : "logs");
       }
-      case "y": {
-        if (lines.length === 0) return showNotice("No log lines on screen to copy");
-        const count = lines.length;
-        copyToClipboard(plainText(lines, viewIds.size > 1, shortName))
-          .then(() => showNotice(`Copied ${plural(count, "line")}`))
+      case "y":
+      case "Y": {
+        // With the logs focused, y copies the highlighted line; otherwise, and with Y, the whole screen.
+        const chosen = input === "y" && activeFocus === "logs" && cursorLine ? [cursorLine] : lines;
+        if (chosen.length === 0) return showNotice("No log lines on screen to copy");
+        copyToClipboard(plainText(chosen, multiApp, shortName))
+          .then(() => showNotice(`Copied ${plural(chosen.length, "line")}`))
           .catch((error: Error) => showNotice(`Couldn't copy: ${error.message}`));
         return;
       }
+      case "w":
+        void setView({ wrap: !view.wrap });
+        return showNotice(view.wrap ? "Long log lines are cut off at the edge" : "Long log lines wrap onto the next rows");
       case "L": {
         const all = logs.tail(viewIds, level, Number.MAX_SAFE_INTEGER, 0).lines;
         if (all.length === 0) return showNotice("No log lines to open");
@@ -419,7 +468,6 @@ export function Tui({ project, runner, logs, quit }: Props) {
     command(input);
   });
 
-  const multiApp = viewIds.size > 1;
   const subject = combined
     ? `Combined · ${pinned.size > 0 ? `${pinned.size} pinned` : "all"}`
     : selected?.type === "preset" ? `★ ${selected.name}` : selected ? selected.app.id : "";
@@ -477,13 +525,19 @@ export function Tui({ project, runner, logs, quit }: Props) {
               <Box height={logHeight}>
                 <Box flexDirection="column" width={logWidth} overflow="hidden">
                   {lines.map((line, i) => (
-                    <Text key={i} wrap="truncate-end" {...colourOf(line.level)} dimColor={line.event && line.level === "info"}>
-                      {multiApp && <Text color={colours.get(line.appId) ?? "white"}>{`[${shortName(line.appId).slice(0, 16)}] `}</Text>}
+                    <Text
+                      key={i}
+                      wrap={view.wrap ? "hard" : "truncate-end"}
+                      inverse={activeFocus === "logs" && line === cursorLine}
+                      {...colourOf(line.level)}
+                      dimColor={line.event && line.level === "info"}
+                    >
+                      {multiApp && <Text color={colours.get(line.appId) ?? "white"}>{tagOf(line.appId)}</Text>}
                       {line.text}
                     </Text>
                   ))}
                 </Box>
-                <Scrollbar height={logHeight} total={total} start={Math.max(total - offset - logHeight, 0)} />
+                <Scrollbar height={logHeight} total={total} start={Math.max(total - offset - lines.length, 0)} />
               </Box>
             </>
           )}

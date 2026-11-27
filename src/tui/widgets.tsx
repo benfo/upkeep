@@ -68,7 +68,7 @@ export function Footer(props: {
 
 const KEYS: [string, string][] = [
   ["tab · ←→ · h l · click", "switch focus between the list and the logs"],
-  ["↑↓ · j k", "move in the list, or scroll the logs a line"],
+  ["↑↓ · j k · click", "move in the list, or move the highlighted log line"],
   ["pgup pgdn · ctrl+u/d", "a page · half a page in the focused pane"],
   ["home end · g G", "top · bottom; in the logs, bottom follows new output"],
   ["wheel", "scroll whichever pane is under the pointer"],
@@ -83,7 +83,9 @@ const KEYS: [string, string][] = [
   ["R", "rename the selected preset"],
   ["c", "combined logs or the selection's logs"],
   ["e", "log level: all → warnings and errors → errors only"],
-  ["y · L", "copy the log lines on screen · open all of them in VS Code"],
+  ["y · Y", "copy the highlighted log line (logs focused) · every line on screen"],
+  ["L", "open all the lines in view in VS Code"],
+  ["w", "wrap long log lines instead of cutting them off"],
   ["shift+drag", "select text with the mouse (the terminal's own selection)"],
   ["z", "hide the list so the logs fill the screen"],
   ["v", "view menu: grouping, sorting, running only, hidden, restore"],
