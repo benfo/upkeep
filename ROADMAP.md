@@ -8,7 +8,6 @@ Ideas not built yet, roughly in order of how much they'd help day to day.
 - CPU and memory per service in the list, refreshed every few seconds, to spot the one that's spinning.
 - Line timestamps. `t` shows when each log line arrived, for services that don't print their own.
 - `dotnet watch` per service, toggled on the selected service instead of `--watch` for everything.
-- Process id in the log title, to pick the right process when attaching the VS Code debugger.
 - Collapsible groups. Space folds a folder group the same way it folds a preset.
 - Before-start steps. A one-off command, such as migrations, that runs and must succeed before a service starts. Procfile projects currently chain it with `&&`.
 - A log index per service, if log volume ever makes the shared buffer slow. Measured at well under a millisecond per frame with 100,000 lines, so not needed yet.

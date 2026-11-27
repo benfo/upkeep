@@ -7,7 +7,7 @@ import type { Project } from "../discovery/index.js";
 import { describeOwner, findPortOwners, stopContainer, stopProcess, type PortOwner } from "../runner/port-owner.js";
 import { isActive, type Runner } from "../runner/runner.js";
 import type { App } from "../types.js";
-import { useBusyPorts, useMouse, useNotice, usePolled, useTerminalFocus } from "./hooks.js";
+import { useBusyPorts, useListenerPid, useMouse, useNotice, usePolled, useTerminalFocus } from "./hooks.js";
 import { notify, setTerminalTitle } from "./notify.js";
 import { copyToClipboard, openInEditor, plainText } from "./log-export.js";
 import { fitToHeight, lineAtRow, rowsOf } from "./log-rows.js";
@@ -742,6 +742,10 @@ export function Tui({ project, runner, logs, quit }: Props) {
   /** Who holds the selected service's port, since the list row has no room to say. */
   const selectedApp = !combined && selected && selected.type !== "preset" ? selected.app : null;
   const holder = selectedApp && !isActive(runner.state(selectedApp.id)) && busy.has(selectedApp.id) ? busy.get(selectedApp.id) ?? null : undefined;
+  /** The server's own pid rather than the dotnet run or npm wrapper devx spawned, for attaching a debugger. */
+  const selectedState = selectedApp ? runner.state(selectedApp.id) : undefined;
+  const servingPort = selectedState?.status === "ready" && selectedState.url ? Number(new URL(selectedState.url).port) || null : null;
+  const pid = useListenerPid(servingPort);
   const heldBy = holder === undefined
     ? null
     : `  :${selectedApp!.port} held by ${holder ? describeOwner(holder) : "another process"}${holder && stoppable(holder) ? " · s stops it" : ""}`;
@@ -795,6 +799,7 @@ export function Tui({ project, runner, logs, quit }: Props) {
             <>
               <Text bold wrap="truncate-end">
                 {subject}
+                {pid !== null && servingPort !== null && <Text dimColor>{`  pid ${pid}`}</Text>}
                 {heldBy && <Text color="yellow">{heldBy}</Text>}
                 {level !== "info" && <Text color={LEVEL_COLOURS[level]!}>{LEVEL_TITLES[level]}</Text>}
                 {offset > 0 && <Text color="yellow">{`  ↑ ${offset} lines back · G or end to follow`}</Text>}

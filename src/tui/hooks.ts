@@ -48,6 +48,30 @@ export function useBusyPorts(apps: App[], runner: Runner): [ReadonlyMap<string, 
   return [busy, useCallback(() => void check.current(), [])];
 }
 
+/**
+ * The pid of the process listening on `port`, rechecked every few seconds because dotnet watch and
+ * nodemon swap the server process without devx seeing it. Null for no port, or when Docker forwards it.
+ */
+export function useListenerPid(port: number | null): number | null {
+  const [pid, setPid] = useState<number | null>(null);
+  useEffect(() => {
+    setPid(null);
+    if (port === null) return;
+    let live = true;
+    const check = async () => {
+      const owner = (await findPortOwners([port])).get(port);
+      if (live) setPid(owner && !owner.docker ? owner.pid : null);
+    };
+    void check();
+    const timer = setInterval(() => void check(), 3000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [port]);
+  return pid;
+}
+
 export type MouseEvent =
   | { type: "wheel"; up: boolean; column: number; row: number }
   | { type: "click"; column: number; row: number };
