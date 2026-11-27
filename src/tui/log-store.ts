@@ -12,6 +12,25 @@ const WARN = /\b(warn|warning|warnings)\b/i;
 /** Build summaries like "0 Error(s)" mention errors without reporting any. */
 const ZERO_COUNT = /\b0 (error|warning)/i;
 
+const OSC_SEQUENCE = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
+/** CSI sequences other than colours (ending in m): cursor moves, line clears and the like. */
+const NON_COLOUR_CSI = /\x1b\[[0-9;?]*[A-Za-ln-z@`]/g;
+/** C0 controls except ESC, which the colour codes still need. */
+const CONTROL = /[\x00-\x1a\x1c-\x1f\x7f]/g;
+
+/**
+ * Makes a line safe to draw in a fixed-size pane. Tabs and cursor controls would otherwise
+ * move the terminal cursor and draw over the borders. A progress line rewritten with \r keeps its last state.
+ */
+export function cleanLine(raw: string): string {
+  const lastState = raw.replace(/[\r\n]+$/, "").split("\r").pop() ?? "";
+  return lastState
+    .replace(OSC_SEQUENCE, "")
+    .replace(NON_COLOUR_CSI, "")
+    .replace(/\t/g, "    ")
+    .replace(CONTROL, "");
+}
+
 /** Guesses a line's level from its text; stderr alone isn't trusted because many tools log everything there. */
 export function levelOf(text: string, stderr: boolean): Level {
   if (ZERO_COUNT.test(text)) return "info";
@@ -32,7 +51,10 @@ export class LogStore {
       this.errorCounts.delete(app.id);
       this.add(app.id, `starting ${app.id}`, true, "info");
     });
-    runner.on("output", (app, line, stream) => this.add(app.id, line, false, levelOf(line, stream === "stderr")));
+    runner.on("output", (app, raw, stream) => {
+      const line = cleanLine(raw);
+      this.add(app.id, line, false, levelOf(line, stream === "stderr"));
+    });
     runner.on("ready", (app, url) => this.add(app.id, `ready ${url ?? ""}`, true, "info"));
     runner.on("alreadyRunning", (app) => this.add(app.id, `port ${app.port} is already in use, leaving it alone`, true, "warn"));
     runner.on("exited", (app, code) => this.add(app.id, `exited with code ${code}`, true, code === 0 ? "info" : "error"));
