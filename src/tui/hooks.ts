@@ -69,6 +69,29 @@ export function useMouse(onEvent: (event: MouseEvent) => void): void {
   }, [stdin]);
 }
 
+/**
+ * Whether the terminal window has focus, from the focus reports (ESC [ I and ESC [ O) that runTui turns on.
+ * A ref rather than state, because nothing on screen changes with it; it only decides whether to notify.
+ */
+export function useTerminalFocus(): { readonly current: boolean } {
+  const { stdin } = useStdin();
+  const focused = useRef(true);
+
+  useEffect(() => {
+    const listener = (chunk: Buffer | string) => {
+      const text = String(chunk);
+      const gained = text.lastIndexOf("\x1b[I");
+      const lost = text.lastIndexOf("\x1b[O");
+      if (gained !== lost) focused.current = gained > lost;
+    };
+    stdin.on("data", listener);
+    return () => {
+      stdin.off("data", listener);
+    };
+  }, [stdin]);
+  return focused;
+}
+
 /** A short message for the footer that clears itself after a few seconds. */
 export function useNotice(): [string | null, (message: string) => void] {
   const [notice, setNotice] = useState<string | null>(null);

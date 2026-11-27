@@ -11,7 +11,7 @@ describe("loadConfig", () => {
     try {
       await writeFile(path.join(root, CONFIG_FILE), JSON.stringify({ view: { sort: "name" } }));
       const config = await loadConfig(root);
-      assert.deepEqual(config.view, { group: "folder", sort: "name", runningOnly: false, sidebar: true, wrap: false });
+      assert.deepEqual(config.view, { group: "folder", sort: "name", runningOnly: false, sidebar: true, wrap: false, notify: true });
     } finally {
       await rm(root, { recursive: true, force: true });
     }

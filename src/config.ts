@@ -14,7 +14,7 @@ export type Grouping = "folder" | "kind" | "status" | "none";
 export type Sorting = "recent" | "used" | "name" | "status";
 
 /** How the service list looked when last changed, so devx opens the same way. */
-export type ViewSettings = { group: Grouping; sort: Sorting; runningOnly: boolean; sidebar: boolean; wrap: boolean };
+export type ViewSettings = { group: Grouping; sort: Sorting; runningOnly: boolean; sidebar: boolean; wrap: boolean; notify: boolean };
 
 export type Usage = { lastStarted: number; starts: number };
 
@@ -33,7 +33,7 @@ export type DevxConfig = {
   usage: Record<string, Usage>;
 };
 
-const DEFAULT_VIEW: ViewSettings = { group: "folder", sort: "recent", runningOnly: false, sidebar: true, wrap: false };
+const DEFAULT_VIEW: ViewSettings = { group: "folder", sort: "recent", runningOnly: false, sidebar: true, wrap: false, notify: true };
 
 const EMPTY: DevxConfig = {
   presets: {},

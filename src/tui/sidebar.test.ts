@@ -33,7 +33,7 @@ const outline = (items: Item[]) =>
 
 describe("buildItems", () => {
   it("groups projects by the folder above them and compose services by their file's folder", async () => {
-    assert.deepEqual(await list({ view: { group: "folder", sort: "name", runningOnly: false, sidebar: true, wrap: false } }), [
+    assert.deepEqual(await list({ view: { group: "folder", sort: "name", runningOnly: false, sidebar: true, wrap: false, notify: true } }), [
       "# backend/Platform.Api", rs.id, dashboard.id,
       "# frontend/apps", web.id,
       "# mcp/agentgateway", gateway.id,
@@ -43,7 +43,7 @@ describe("buildItems", () => {
 
   it("puts the most recently started first, then the most started", async () => {
     const usage = { [web.id]: { lastStarted: 300, starts: 1 }, [pg.id]: { lastStarted: 100, starts: 9 } };
-    const flat = { group: "none", runningOnly: false, sidebar: true, wrap: false } as const;
+    const flat = { group: "none", runningOnly: false, sidebar: true, wrap: false, notify: true } as const;
 
     assert.deepEqual((await list({ usage, view: { ...flat, sort: "recent" } })).slice(0, 2), [web.id, pg.id]);
     assert.deepEqual((await list({ usage, view: { ...flat, sort: "used" } })).slice(0, 2), [pg.id, web.id]);
@@ -58,7 +58,7 @@ describe("buildItems", () => {
   it("lists only the apps the running-only check allows, without presets", async () => {
     const states: Record<string, AppState> = { [rs.id]: { status: "ready", url: null } };
     const items = await list(
-      { presets: { standup: [rs.id] }, view: { group: "none", sort: "name", runningOnly: true, sidebar: true, wrap: false } },
+      { presets: { standup: [rs.id] }, view: { group: "none", sort: "name", runningOnly: true, sidebar: true, wrap: false, notify: true } },
       { only: (a) => a.id in states, stateOf: (a) => states[a.id] },
     );
     assert.deepEqual(items, [rs.id]);

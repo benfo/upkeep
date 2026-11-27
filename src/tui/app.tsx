@@ -1,11 +1,13 @@
 import { Box, Text, useInput, useWindowSize, type Key } from "ink";
+import path from "node:path";
 import open from "open";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { saveConfig, type DevxConfig, type Grouping, type Sorting, type ViewSettings } from "../config.js";
 import type { Project } from "../discovery/index.js";
 import { isActive, type Runner } from "../runner/runner.js";
 import type { App } from "../types.js";
-import { useBusyPorts, useMouse, useNotice, usePolled } from "./hooks.js";
+import { useBusyPorts, useMouse, useNotice, usePolled, useTerminalFocus } from "./hooks.js";
+import { notify, setTerminalTitle } from "./notify.js";
 import { copyToClipboard, openInEditor, plainText } from "./log-export.js";
 import { fitToHeight, lineAtRow, rowsOf } from "./log-rows.js";
 import { findMatches, matchAtOrBefore, nextMatch, splitOnMatches } from "./log-search.js";
@@ -21,6 +23,8 @@ const FIRST_LIST_ROW = 3;
 const FIRST_LOG_ROW = 3;
 const WHEEL_LINES = 3;
 const DOUBLE_CLICK_MS = 400;
+/** A start taking at least this long gets a "ready" notification, since you've probably switched away. */
+const SLOW_START_MS = 10_000;
 
 const NEXT_LEVEL: Record<Level, Level> = { info: "warn", warn: "error", error: "info" };
 const LEVEL_TITLES: Record<Level, string> = { info: "", warn: " · warnings and errors", error: " · errors only" };
@@ -74,6 +78,9 @@ export function Tui({ project, runner, logs, quit }: Props) {
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const lastClick = useRef({ key: "", at: 0 });
+  const terminalFocus = useTerminalFocus();
+  /** When each app last started, to tell a slow start worth a notification from a quick one. */
+  const startedAt = useRef(new Map<string, number>());
 
   const { view } = config;
   const activeFocus: Pane = view.sidebar ? focus : "logs";
@@ -184,25 +191,50 @@ export function Tui({ project, runner, logs, quit }: Props) {
   }, [currentKey]);
 
   useEffect(() => {
+    // Desktop notifications only when you're looking elsewhere; on screen the notice and dots say it already.
+    const tellDesktop = (title: string, message: string) => {
+      if (!terminalFocus.current && configRef.current.view.notify) notify(title, message);
+    };
     const onStart = (app: App) => {
+      startedAt.current.set(app.id, Date.now());
       void updateConfig((c) => ({
         ...c,
         usage: { ...c.usage, [app.id]: { lastStarted: Date.now(), starts: (c.usage[app.id]?.starts ?? 0) + 1 } },
       }));
     };
-    const onExit = (app: App, code: number | null) => {
-      if (code !== 0) showNotice(`${shortName(app.id)} exited with code ${code} · select it and press e for errors`);
+    const onReady = (app: App, url: string | null) => {
+      const took = Date.now() - (startedAt.current.get(app.id) ?? Date.now());
+      if (took >= SLOW_START_MS) tellDesktop(`${shortName(app.id)} is ready`, `Took ${Math.round(took / 1000)}s${url ? ` · ${url}` : ""}`);
     };
-    const onBlocked = (app: App, reason: string) => showNotice(`${shortName(app.id)} not started: ${reason}`);
+    const onExit = (app: App, code: number | null) => {
+      if (code === 0) return;
+      showNotice(`${shortName(app.id)} exited with code ${code} · select it and press e for errors`);
+      tellDesktop(`${shortName(app.id)} crashed`, `Exited with code ${code}`);
+    };
+    const onBlocked = (app: App, reason: string) => {
+      showNotice(`${shortName(app.id)} not started: ${reason}`);
+      tellDesktop(`${shortName(app.id)} didn't start`, reason);
+    };
     runner.on("starting", onStart);
+    runner.on("ready", onReady);
     runner.on("exited", onExit);
     runner.on("blocked", onBlocked);
     return () => {
       runner.off("starting", onStart);
+      runner.off("ready", onReady);
       runner.off("exited", onExit);
       runner.off("blocked", onBlocked);
     };
   }, [runner, showNotice]);
+
+  const failedCount = project.apps.filter((a) => {
+    const state = runner.state(a.id);
+    return state?.status === "blocked" || (state?.status === "exited" && state.code !== 0);
+  }).length;
+  const tabTitle = ["devx", path.basename(project.root), runningApps.length > 0 && `${runningApps.length} up`, failedCount > 0 && `${failedCount} failed`]
+    .filter(Boolean)
+    .join(" · ");
+  useEffect(() => setTerminalTitle(tabTitle), [tabTitle]);
 
   const select = (item: Selectable | undefined) => item && setSelectedKey(keyOf(item));
   const moveTo = (index: number) => select(selectable[Math.min(Math.max(index, 0), selectable.length - 1)]);
@@ -333,6 +365,7 @@ export function Tui({ project, runner, logs, quit }: Props) {
     { key: "t", label: "sort by", value: SORT_NAMES[view.sort], run: () => setView({ sort: NEXT_SORT[view.sort] }) },
     { key: "r", label: "running only", value: onOff(view.runningOnly), run: () => setView({ runningOnly: !view.runningOnly }) },
     { key: "w", label: "wrap log lines", value: onOff(view.wrap), run: () => setView({ wrap: !view.wrap }) },
+    { key: "n", label: "desktop notifications", value: onOff(view.notify), run: () => setView({ notify: !view.notify }) },
     { key: ".", label: "hidden services", value: showHidden ? "shown" : "hidden", run: () => setShowHidden((s) => !s) },
     {
       key: "l",
