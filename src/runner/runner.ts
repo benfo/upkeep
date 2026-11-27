@@ -90,6 +90,8 @@ export class Runner extends EventEmitter<RunnerEvents> {
   private readonly restartPolicy: RestartPolicy;
   /** Auto-restart turned on or off this session, overriding the app's own setting from .devx.json. */
   private readonly restartChoices = new Map<string, boolean>();
+  /** Watch mode turned on or off this session, overriding --watch and the app's own setting from .devx.json. */
+  private readonly watchChoices = new Map<string, boolean>();
   /** Ports apps announced in their output, kept across restarts so the list can show them while they start. */
   private readonly announcedPorts = new Map<string, number>();
   private stopping = false;
@@ -116,6 +118,17 @@ export class Runner extends EventEmitter<RunnerEvents> {
       this.cancelRestart(app.id);
       this.crashes.delete(app.id);
     }
+  }
+
+  /** Whether the app runs under its watch command, such as dotnet watch; only apps that have one can. */
+  watches(app: App): boolean {
+    if (!app.watchCommand) return false;
+    return this.watchChoices.get(app.id) ?? (this.options.watch || (app.watch ?? false));
+  }
+
+  /** Turns watch mode on or off; it takes effect the next time the app starts. */
+  setWatch(app: App, on: boolean): void {
+    this.watchChoices.set(app.id, on);
   }
 
   /** Whether a crashed app is waiting to be started again. */
@@ -294,7 +307,7 @@ export class Runner extends EventEmitter<RunnerEvents> {
       return;
     }
 
-    const command = (this.options.watch && app.watchCommand) || app.command;
+    const command = (this.watches(app) && app.watchCommand) || app.command;
     this.track(app, SHELL_KINDS.has(app.kind)
       ? spawnStreaming(withPort(command[0]!, app.port), [], app.cwd, true, app.port)
       : spawnStreaming(command[0]!, command.slice(1), app.cwd));

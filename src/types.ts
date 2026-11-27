@@ -24,4 +24,6 @@ export type App = {
   dependsOn?: string[];
   /** Start it again after a crash, waiting longer each time. Set with "restart": true in .devx.json overrides. */
   restart?: boolean;
+  /** Run the watch command, such as dotnet watch, even without --watch. Set with "watch": true in .devx.json overrides. */
+  watch?: boolean;
 };

@@ -158,6 +158,38 @@ describe("Runner", () => {
     });
   });
 
+  describe("watch mode", () => {
+    const watchable = (extra: Partial<App> = {}) =>
+      script("api", "console.log('run')", { watchCommand: [`node -e "console.log('watch')"`], ...extra });
+    const firstLine = async (runner: Runner, app: App) => {
+      const output = once(runner, "output");
+      const exited = once(runner, "exited");
+      await runner.start([app]);
+      const [, line] = await output;
+      await exited;
+      return line;
+    };
+
+    it("runs every app that has a watch command under it with --watch, and none without", async () => {
+      assert.equal(await firstLine(new Runner({ watch: true }), watchable()), "watch");
+      assert.equal(await firstLine(new Runner({ watch: false }), watchable()), "run");
+      assert.equal(new Runner({ watch: true }).watches(script("plain", "")), false);
+    });
+
+    it("runs an app set to watch under it without --watch", async () => {
+      assert.equal(await firstLine(new Runner({ watch: false }), watchable({ watch: true })), "watch");
+    });
+
+    it("can be turned on and off per app, over --watch", async () => {
+      const runner = new Runner({ watch: true });
+      const app = watchable();
+      runner.setWatch(app, false);
+      assert.equal(await firstLine(runner, app), "run");
+      runner.setWatch(app, true);
+      assert.equal(await firstLine(runner, app), "watch");
+    });
+  });
+
   it("remembers the port an app announces, but not URLs it prints later", async () => {
     const runner = new Runner({ watch: false });
     const app = script("vite", "console.log('Local: http://localhost:5173/'); console.log('calling http://localhost:5000/api')");

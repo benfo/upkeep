@@ -116,6 +116,7 @@ const KEYS: [string, string][] = [
   ["v", "view menu: grouping, sorting, running only, hidden, restore"],
   [". · H", "show hidden services · hide or unhide the selected one"],
   ["A", "auto-restart the selected service after a crash, on or off (↻ in the list)"],
+  ["W", "run the selected .NET service under dotnet watch, on or off (◉ in the list); restarts it if running"],
   ["/ · esc", "filter the list, or search the logs when they're focused · clear"],
   ["n · N", "with a log search showing: next older · next newer match"],
   ["q · ctrl+c", "quit (asks if services run) · quit now, twice to force"],

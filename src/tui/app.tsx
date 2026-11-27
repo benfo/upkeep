@@ -341,21 +341,35 @@ export function Tui({ project, runner, logs, quit }: Props) {
       },
     });
   };
-  /** Flips auto-restart for the app now and saves it in .devx.json overrides, so it lasts. */
-  const toggleRestart = (app: App) => {
-    const on = !runner.restarts(app);
-    runner.setRestart(app, on);
+  /** Saves a switch in the app's .devx.json override as true, or leaves it out when off, dropping an emptied override. */
+  const saveSwitch = (app: App, key: "restart" | "watch", on: boolean) =>
     void updateConfig((c) => {
-      const { restart: _, ...rest } = c.overrides[app.id] ?? {};
-      const override = on ? { ...rest, restart: true } : rest;
+      const { [key]: _, ...rest } = c.overrides[app.id] ?? {};
+      const override = on ? { ...rest, [key]: true } : rest;
       const overrides = { ...c.overrides };
       if (Object.keys(override).length > 0) overrides[app.id] = override;
       else delete overrides[app.id];
       return { ...c, overrides };
     });
+  /** Flips auto-restart for the app now and saves it in .devx.json overrides, so it lasts. */
+  const toggleRestart = (app: App) => {
+    const on = !runner.restarts(app);
+    runner.setRestart(app, on);
+    saveSwitch(app, "restart", on);
     showNotice(on
       ? `Auto-restart on for ${shortName(app.id)} · after a crash it starts again, waiting longer each time · A turns it off`
       : `Auto-restart off for ${shortName(app.id)}`);
+  };
+  /** Flips dotnet watch for the app, saves it like auto-restart, and restarts the app in the new mode if it's running. */
+  const toggleWatch = (app: App) => {
+    const name = shortName(app.id);
+    if (!app.watchCommand) return showNotice(`${name} has no watch mode · only .NET services run under dotnet watch`);
+    const on = !runner.watches(app);
+    runner.setWatch(app, on);
+    saveSwitch(app, "watch", on);
+    const running = isActive(runner.state(app.id));
+    if (running) restart([app]);
+    showNotice(`${on ? "dotnet watch on" : "dotnet watch off"} for ${name}${running ? " · restarting it" : ""} · W turns it ${on ? "off" : "on"}`);
   };
   const stop = (apps: App[]) =>
     apps.filter((a) => isActive(runner.state(a.id)) || runner.restartPending(a.id)).forEach((a) => void runner.stopApp(a));
@@ -589,6 +603,10 @@ export function Tui({ project, runner, logs, quit }: Props) {
         if (!app) return showNotice("Select a service to turn auto-restart on or off");
         return toggleRestart(app);
       }
+      case "W": {
+        if (!app) return showNotice("Select a .NET service to turn dotnet watch on or off");
+        return toggleWatch(app);
+      }
       case "H": {
         if (!app) return showNotice("Select a service to hide");
         const unhide = hidden.has(app.id);
@@ -615,12 +633,15 @@ export function Tui({ project, runner, logs, quit }: Props) {
         hint: "A",
         run: () => toggleRestart(app),
       };
+      const watchCommand = app.watchCommand
+        ? [{ label: `${runner.watches(app) ? "Turn off" : "Turn on"} dotnet watch for ${name}`, hint: "W", run: () => toggleWatch(app) }]
+        : [];
       if (!isActive(runner.state(app.id))) {
         const owner = busy.get(app.id);
         const free = owner && stoppable(owner)
           ? [{ label: `Stop ${holderLabel(owner)}, holding :${app.port} for ${name}`, hint: "asks first", run: () => freePort(app) }]
           : [];
-        return [{ label: `Start ${name}`, run: () => void runner.start([app]) }, ...free, showCommand, restartCommand];
+        return [{ label: `Start ${name}`, run: () => void runner.start([app]) }, ...free, showCommand, restartCommand, ...watchCommand];
       }
       return [
         { label: `Restart ${name}`, run: () => restart([app]) },
@@ -628,6 +649,7 @@ export function Tui({ project, runner, logs, quit }: Props) {
         ...(url ? [{ label: `Open ${name} in the browser`, hint: url, run: () => void open(url) }] : []),
         showCommand,
         restartCommand,
+        ...watchCommand,
       ];
     });
     const presetCommands = Object.entries(config.presets).flatMap(([name, ids]): PaletteCommand[] => {
@@ -839,6 +861,7 @@ export function Tui({ project, runner, logs, quit }: Props) {
                 {subject}
                 {pid !== null && servingPort !== null && <Text dimColor>{`  pid ${pid}`}</Text>}
                 {selectedApp && runner.restarts(selectedApp) && <Text dimColor>{"  ↻ auto-restart"}</Text>}
+                {selectedApp && runner.watches(selectedApp) && <Text dimColor>{"  ◉ dotnet watch"}</Text>}
                 {heldBy && <Text color="yellow">{heldBy}</Text>}
                 {level !== "info" && <Text color={LEVEL_COLOURS[level]!}>{LEVEL_TITLES[level]}</Text>}
                 {offset > 0 && <Text color="yellow">{`  ↑ ${offset} lines back · G or end to follow`}</Text>}
