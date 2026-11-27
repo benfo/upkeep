@@ -1,10 +1,11 @@
-export type AppKind = "dotnet" | "node" | "compose" | "custom";
+export type AppKind = "dotnet" | "node" | "compose" | "procfile" | "custom";
 
 /** Display names, in the order kinds are listed. */
 export const KIND_LABELS: Record<AppKind, string> = {
   dotnet: ".NET",
   node: "Node",
   compose: "Compose",
+  procfile: "Procfile",
   custom: "Custom",
 };
 

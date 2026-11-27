@@ -94,6 +94,20 @@ describe("Runner", () => {
     });
   });
 
+  it("fills in $PORT in shell commands and sets PORT in the environment", async () => {
+    const port = await freePort();
+    const runner = new Runner({ watch: false });
+    const app = script("echo", "console.log('$PORT', process.env.PORT)", { port });
+    const lines: string[] = [];
+    runner.on("output", (_, line) => lines.push(line));
+
+    const exited = once(runner, "exited");
+    await runner.start([app]);
+    await exited;
+
+    assert.deepEqual(lines, [`${port} ${port}`]);
+  });
+
   it("leaves an app alone when its port is already taken", async () => {
     const busy = createServer().listen(0, "127.0.0.1");
     await once(busy, "listening");

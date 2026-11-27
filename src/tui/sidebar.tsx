@@ -33,10 +33,10 @@ function statusGroup(state: AppState | undefined): (typeof STATUS_GROUPS)[number
   return "Not started";
 }
 
-/** Projects sit one folder below their group (backend/Platform.Api/<project>), compose services in their file's folder. */
+/** Projects sit one folder below their group (backend/Platform.Api/<project>); compose and Procfile services in their file's folder. */
 function folderOf(app: App): string {
   if (app.kind === "custom") return "custom";
-  const levels = app.kind === "compose" ? 1 : 2;
+  const levels = app.kind === "compose" || app.kind === "procfile" ? 1 : 2;
   const folder = app.source.split("/").slice(0, -levels).join("/");
   return folder || "repo root";
 }

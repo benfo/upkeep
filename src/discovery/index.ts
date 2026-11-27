@@ -4,6 +4,7 @@ import type { App } from "../types.js";
 import { discoverCompose } from "./compose.js";
 import { discoverDotnet } from "./dotnet.js";
 import { discoverNode } from "./node.js";
+import { discoverProcfile } from "./procfile.js";
 
 export type Project = { root: string; apps: App[]; config: DevxConfig };
 
@@ -16,6 +17,7 @@ export async function loadProject(cwd: string): Promise<Project> {
       discoverDotnet(root, files),
       discoverNode(root, files),
       discoverCompose(root, files),
+      discoverProcfile(root, files),
     ])
   ).flat();
 

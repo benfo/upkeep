@@ -39,8 +39,24 @@ export const isActive = (state: AppState | undefined) =>
 
 const URL_IN_OUTPUT = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d+)/;
 
-const spawnStreaming = (command: string, args: string[], cwd: string, shell = false) =>
-  execa(command, args, { cwd, shell, reject: false, buffer: false });
+/** Kinds whose command is one line of shell, as written in a Procfile or .devx.json. */
+const SHELL_KINDS = new Set<App["kind"]>(["procfile", "custom"]);
+
+/**
+ * Fills in $PORT and ${PORT} before the shell sees the line, because cmd.exe on Windows only expands %PORT%.
+ * PORT is set in the environment as well, for programs that read it themselves.
+ */
+const withPort = (line: string, port: number | null) =>
+  port === null ? line : line.replace(/\$\{?PORT\}?/g, String(port));
+
+const spawnStreaming = (command: string, args: string[], cwd: string, shell = false, port: number | null = null) =>
+  execa(command, args, {
+    cwd,
+    shell,
+    reject: false,
+    buffer: false,
+    ...(port !== null && { env: { PORT: String(port) } }),
+  });
 
 type Child = ReturnType<typeof spawnStreaming>;
 
@@ -214,8 +230,8 @@ export class Runner extends EventEmitter<RunnerEvents> {
     }
 
     const command = (this.options.watch && app.watchCommand) || app.command;
-    this.track(app, app.kind === "custom"
-      ? spawnStreaming(command[0]!, [], app.cwd, true)
+    this.track(app, SHELL_KINDS.has(app.kind)
+      ? spawnStreaming(withPort(command[0]!, app.port), [], app.cwd, true, app.port)
       : spawnStreaming(command[0]!, command.slice(1), app.cwd));
   }
 
