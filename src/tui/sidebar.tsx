@@ -153,12 +153,13 @@ export function SidebarRow({ item, active, runner, logs, busy, pinned, hidden }:
 
   const { app } = item;
   const errors = logs.errorCount(app.id);
+  const port = runner.portOf(app);
   return (
     <Text wrap="truncate-end" inverse={active}>
       {pointer}{item.type === "member" ? <Text dimColor>  └</Text> : " "}
       {statusDot(app, runner, busy)}{pinned.has(app.id) ? <Text color="magenta">◆</Text> : " "}
       <Text dimColor={hidden.has(app.id)}>{item.type === "app" ? item.label : shortName(app.id)}</Text>
-      {app.port ? <Text dimColor>{` :${app.port}`}</Text> : ""}
+      {port ? <Text dimColor>{` :${port}`}</Text> : ""}
       {errors > 0 && <Text color="red">{` ${errors} ${errors === 1 ? "error" : "errors"}`}</Text>}
       {hidden.has(app.id) && <Text color="yellow" dimColor> hidden</Text>}
     </Text>

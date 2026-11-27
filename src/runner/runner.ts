@@ -88,11 +88,18 @@ export class Runner extends EventEmitter<RunnerEvents> {
   private readonly crashes = new Map<string, number>();
   private readonly restartTimers = new Map<string, NodeJS.Timeout>();
   private readonly restartPolicy: RestartPolicy;
+  /** Ports apps announced in their output, kept across restarts so the list can show them while they start. */
+  private readonly announcedPorts = new Map<string, number>();
   private stopping = false;
 
   constructor(private readonly options: RunnerOptions) {
     super();
     this.restartPolicy = { ...RESTART_POLICY, ...options.restart };
+  }
+
+  /** The app's known port, or the one it last announced in its output, as Node dev servers do. */
+  portOf(app: App): number | null {
+    return app.port ?? this.announcedPorts.get(app.id) ?? null;
   }
 
   /** Whether a crashed app is waiting to be started again. */
@@ -295,7 +302,11 @@ export class Runner extends EventEmitter<RunnerEvents> {
       createInterface({ input: source }).on("line", (line) => {
         this.emit("output", app, line, stream);
         const match = !app.port && URL_IN_OUTPUT.exec(line);
-        if (match) markReady(`http://localhost:${match[1]}`);
+        // Only the first URL a run prints: later lines may name other services, such as an API it calls.
+        if (match && !entry.ready && !gone()) {
+          this.announcedPorts.set(app.id, Number(match[1]));
+          markReady(`http://localhost:${match[1]}`);
+        }
       });
     }
 

@@ -143,6 +143,18 @@ describe("Runner", () => {
     });
   });
 
+  it("remembers the port an app announces, but not URLs it prints later", async () => {
+    const runner = new Runner({ watch: false });
+    const app = script("vite", "console.log('Local: http://localhost:5173/'); console.log('calling http://localhost:5000/api')");
+    assert.equal(runner.portOf(app), null);
+
+    const exited = once(runner, "exited");
+    await runner.start([app]);
+    await exited;
+
+    assert.equal(runner.portOf(app), 5173);
+  });
+
   it("fills in $PORT in shell commands and sets PORT in the environment", async () => {
     const port = await freePort();
     const runner = new Runner({ watch: false });
