@@ -18,7 +18,10 @@ import { appsOf, buildItems, holderLabel, keyOf, shortName, SidebarRow, visibleW
 import { Footer, Help, Scrollbar, ViewMenu, type Confirm, type Prompt } from "./widgets.js";
 
 const COLOURS = ["cyan", "magenta", "yellow", "green", "blue", "red"] as const;
-const SIDEBAR_WIDTH = 44;
+const MIN_SIDEBAR_WIDTH = 24;
+/** Room the logs keep however wide the list is made. */
+const MIN_LOG_WIDTH = 30;
+const SIDEBAR_STEP = 4;
 /** Screen rows (1-based) of the first list item and first log line: border, then the pane's title. */
 const FIRST_LIST_ROW = 3;
 const FIRST_LOG_ROW = 3;
@@ -123,8 +126,10 @@ export function Tui({ project, runner, logs, quit }: Props) {
     : new Set(targets.map((a) => a.id));
   // Exact widths, because a flex column grows to fit its longest line and would push past the border
   // instead of truncating. Each pane loses 2 columns to its border, 1 to padding and 1 to the scrollbar.
-  const listWidth = SIDEBAR_WIDTH - 4;
-  const logWidth = Math.max(columns - (view.sidebar ? SIDEBAR_WIDTH : 0) - 4, 10);
+  const maxSidebarWidth = Math.max(columns - MIN_LOG_WIDTH, MIN_SIDEBAR_WIDTH);
+  const sidebarWidth = Math.min(Math.max(view.sidebarWidth, MIN_SIDEBAR_WIDTH), maxSidebarWidth);
+  const listWidth = sidebarWidth - 4;
+  const logWidth = Math.max(columns - (view.sidebar ? sidebarWidth : 0) - 4, 10);
   const multiApp = viewIds.size > 1;
   const tagOf = (appId: string) => (multiApp ? `[${shortName(appId).slice(0, 16)}] ` : "");
 
@@ -262,7 +267,7 @@ export function Tui({ project, runner, logs, quit }: Props) {
   };
 
   useMouse((event) => {
-    const overList = view.sidebar && event.column <= SIDEBAR_WIDTH;
+    const overList = view.sidebar && event.column <= sidebarWidth;
     if (event.type === "wheel") {
       if (overList) move(event.up ? -1 : 1);
       else scroll(event.up ? WHEEL_LINES : -WHEEL_LINES);
@@ -498,6 +503,13 @@ export function Tui({ project, runner, logs, quit }: Props) {
         setLevel((l) => NEXT_LEVEL[l]);
         resetLogCursor();
         return setOffset(0);
+      case "[":
+      case "]": {
+        if (!view.sidebar) return showNotice("z shows the list first");
+        const width = Math.min(Math.max(sidebarWidth + (input === "]" ? SIDEBAR_STEP : -SIDEBAR_STEP), MIN_SIDEBAR_WIDTH), maxSidebarWidth);
+        if (width === sidebarWidth) return showNotice(input === "]" ? "The list is as wide as it goes" : "The list is as narrow as it goes");
+        return void setView({ sidebarWidth: width });
+      }
       case "z": {
         const showing = !view.sidebar;
         void setView({ sidebar: showing });
@@ -598,6 +610,8 @@ export function Tui({ project, runner, logs, quit }: Props) {
       byKey("Copy the log lines on screen", "Y"),
       byKey("Open the logs in VS Code", "L"),
       byKey(view.sidebar ? "Hide the service list" : "Show the service list", "z"),
+      byKey("Widen the service list", "]"),
+      byKey("Narrow the service list", "["),
       byKey("New preset from everything running", "n"),
       ...viewMenu.map((e) => ({ label: `View: ${e.label}`, hint: `now ${e.value}`, run: () => void e.run() })),
       byKey("Show all keys", "?"),
@@ -733,7 +747,7 @@ export function Tui({ project, runner, logs, quit }: Props) {
     <Box flexDirection="column" width={columns} height={rows}>
       <Box height={bodyHeight}>
         {view.sidebar && (
-          <Box flexDirection="column" width={SIDEBAR_WIDTH} borderStyle="round" borderColor={border("list")} paddingLeft={1}>
+          <Box flexDirection="column" width={sidebarWidth} borderStyle="round" borderColor={border("list")} paddingLeft={1}>
             {filter || filtering ? (
               <Text wrap="truncate-end">
                 <Text color="cyan">{`/ ${filter}${filtering ? "█" : ""}`}</Text>

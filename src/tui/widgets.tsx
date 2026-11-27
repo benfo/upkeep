@@ -112,6 +112,7 @@ const KEYS: [string, string][] = [
   ["w", "wrap long log lines instead of cutting them off"],
   ["shift+drag", "select text with the mouse (the terminal's own selection)"],
   ["z", "hide the list so the logs fill the screen"],
+  ["[ · ]", "narrow · widen the list"],
   ["v", "view menu: grouping, sorting, running only, hidden, restore"],
   [". · H", "show hidden services · hide or unhide the selected one"],
   ["/ · esc", "filter the list, or search the logs when they're focused · clear"],
