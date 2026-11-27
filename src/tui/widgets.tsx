@@ -40,6 +40,8 @@ export function Footer(props: {
   combined: boolean;
   /** Lines selected in visual mode, or null outside it. */
   selecting: number | null;
+  /** The log search being typed, or null when not typing one. */
+  searching: { text: string; matches: number } | null;
 }) {
   if (props.stopping) return <Text dimColor>Stopping everything devx started… (Ctrl+C again to force)</Text>;
   if (props.confirm) {
@@ -55,6 +57,15 @@ export function Footer(props: {
         {picking && choices.map((c, i) => (i === choice ? <Text key={c} inverse>{` ${c} `}</Text> : <Text key={c}>{` ${c} `}</Text>))}
         {hint && <Text color="yellow">{` ${hint}`}</Text>}
         <Text dimColor>{picking ? " · ↑↓ pick · enter ok · or type a new name · esc cancel" : " · enter ok · esc cancel"}</Text>
+      </Text>
+    );
+  }
+  if (props.searching) {
+    const { text, matches } = props.searching;
+    return (
+      <Text wrap="truncate-end">
+        <Text color="cyan">{`/${text}█`}</Text>
+        <Text dimColor>{` · ${text ? `${matches} match${matches === 1 ? "" : "es"} · ` : ""}enter find · esc cancel`}</Text>
       </Text>
     );
   }
@@ -101,7 +112,8 @@ const KEYS: [string, string][] = [
   ["z", "hide the list so the logs fill the screen"],
   ["v", "view menu: grouping, sorting, running only, hidden, restore"],
   [". · H", "show hidden services · hide or unhide the selected one"],
-  ["/ · esc", "filter the list · clear the filter"],
+  ["/ · esc", "filter the list, or search the logs when they're focused · clear"],
+  ["n · N", "with a log search showing: next older · next newer match"],
   ["q · ctrl+c", "quit (asks if services run) · quit now, twice to force"],
 ];
 

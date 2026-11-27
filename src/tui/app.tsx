@@ -8,6 +8,7 @@ import type { App } from "../types.js";
 import { useBusyPorts, useMouse, useNotice, usePolled } from "./hooks.js";
 import { copyToClipboard, openInEditor, plainText } from "./log-export.js";
 import { fitToHeight, lineAtRow, rowsOf } from "./log-rows.js";
+import { findMatches, matchAtOrBefore, nextMatch, splitOnMatches } from "./log-search.js";
 import type { Level, LogStore } from "./log-store.js";
 import { appsOf, buildItems, keyOf, shortName, SidebarRow, visibleWindow, type Selectable } from "./sidebar.js";
 import { Footer, Help, Scrollbar, ViewMenu, type Confirm, type Prompt } from "./widgets.js";
@@ -61,6 +62,11 @@ export function Tui({ project, runner, logs, quit }: Props) {
   const [logAnchor, setLogAnchor] = useState<number | null>(null);
   /** Visual mode (V): the selection grows with plain arrows until it's copied or cancelled. */
   const [visual, setVisual] = useState(false);
+  /** Text searched for in the logs; matches stay highlighted until Esc. */
+  const [search, setSearch] = useState("");
+  const [searchTyping, setSearchTyping] = useState(false);
+  /** A line to highlight once the scroll that brings it on screen has rendered. */
+  const [jumpTarget, setJumpTarget] = useState<number | null>(null);
   const [stopping, setStopping] = useState(false);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
@@ -136,6 +142,36 @@ export function Tui({ project, runner, logs, quit }: Props) {
     setLogCursor(0);
     clearSelection();
   };
+
+  // Positions among all lines in view, like the selection; recomputed only when the view or its lines change.
+  const viewKey = [...viewIds].join("|");
+  const matches = useMemo(
+    () => (search ? findMatches(logs.tail(viewIds, level, Number.MAX_SAFE_INTEGER, 0).lines, search) : []),
+    [search, viewKey, level, logs.version],
+  );
+  const lastOnScreen = firstOnScreen + lines.length - 1;
+  /**
+   * Highlights line `index` the way less and vim do: no scrolling when it's already on screen,
+   * otherwise scrolled to the middle of the pane so there's context on both sides.
+   */
+  const jumpTo = (index: number) => {
+    clearSelection();
+    if (index >= firstOnScreen && index <= lastOnScreen) return setLogCursor(lastOnScreen - index);
+    setOffset(Math.min(Math.max(total - 1 - index - Math.floor(logHeight / 2), 0), Math.max(total - 1, 0)));
+    setJumpTarget(index);
+  };
+  // Where a line lands after scrolling depends on how the lines in between wrap, so the highlight
+  // is placed once the new screen has rendered.
+  useEffect(() => {
+    if (jumpTarget === null) return;
+    if (jumpTarget >= firstOnScreen && jumpTarget <= lastOnScreen) {
+      setLogCursor(lastOnScreen - jumpTarget);
+      setJumpTarget(null);
+    } else {
+      // Wrapped newer lines pushed it off the top: put it at the bottom instead, where it always fits.
+      setOffset(Math.max(total - 1 - jumpTarget, 0));
+    }
+  });
   const sidebarWindow = visibleWindow(items, selected, listHeight);
 
   const currentKey = selected ? keyOf(selected) : "";
@@ -430,7 +466,11 @@ export function Tui({ project, runner, logs, quit }: Props) {
       }
       case "v": return setOverlay("view");
       case "?": return setOverlay("help");
-      case "/": return setFiltering(true);
+      case "/":
+        // The focused pane decides: the list filters, the logs search.
+        if (activeFocus === "list") return setFiltering(true);
+        setSearch("");
+        return setSearchTyping(true);
       case ".":
         setShowHidden((s) => !s);
         return showNotice(showHidden ? "Hidden services are out of the list" : `Showing ${plural(hidden.size, "hidden service")} · H unhides`);
@@ -484,6 +524,27 @@ export function Tui({ project, runner, logs, quit }: Props) {
       setSelectedKey(null);
     };
 
+    if (searchTyping) {
+      if (key.escape) {
+        setSearchTyping(false);
+        setSearch("");
+      } else if (key.return) {
+        setSearchTyping(false);
+        const first = matchAtOrBefore(matches, cursorIndex);
+        if (first === null) showNotice(`No log lines match "${search}"`);
+        else jumpTo(first);
+      } else if (key.backspace || key.delete) setSearch((s) => s.slice(0, -1));
+      else if (input && !key.ctrl && !key.meta) setSearch((s) => s + input);
+      return;
+    }
+
+    // While a search is showing, n and N step through matches as in less and vim; otherwise n is a new preset.
+    if (search && activeFocus === "logs" && (input === "n" || input === "N")) {
+      const next = nextMatch(matches, cursorIndex, input === "N");
+      if (next === null) return showNotice(`No log lines match "${search}"`);
+      return jumpTo(next);
+    }
+
     if (filtering) {
       if (key.escape) clearFilter();
       else if (key.upArrow) move(-1);
@@ -504,6 +565,7 @@ export function Tui({ project, runner, logs, quit }: Props) {
 
     if (key.escape) {
       if (logAnchor !== null) return clearSelection();
+      if (search) return setSearch("");
       return filter ? clearFilter() : undefined;
     }
     if (key.return) return void runner.start(targets);
@@ -564,6 +626,11 @@ export function Tui({ project, runner, logs, quit }: Props) {
                 {subject}
                 {level !== "info" && <Text color={LEVEL_COLOURS[level]!}>{LEVEL_TITLES[level]}</Text>}
                 {offset > 0 && <Text color="yellow">{`  ↑ ${offset} lines back · G or end to follow`}</Text>}
+                {search && !searchTyping && (
+                  <Text color="cyan">
+                    {`  /${search} · ${matches.length === 0 ? "no matches" : `${matches.includes(cursorIndex) ? `${matches.indexOf(cursorIndex) + 1} of ` : ""}${plural(matches.length, "match", "matches")}`} · n N · esc`}
+                  </Text>
+                )}
               </Text>
               <Box height={logHeight}>
                 <Box flexDirection="column" width={logWidth} overflow="hidden">
@@ -576,7 +643,11 @@ export function Tui({ project, runner, logs, quit }: Props) {
                       dimColor={line.event && line.level === "info"}
                     >
                       {multiApp && <Text color={colours.get(line.appId) ?? "white"}>{tagOf(line.appId)}</Text>}
-                      {line.text}
+                      {search
+                        ? splitOnMatches(line.text, search).map((part, j) =>
+                            part.match ? <Text key={j} color="black" backgroundColor="yellow">{part.text}</Text> : part.text,
+                          )
+                        : line.text}
                     </Text>
                   ))}
                 </Box>
@@ -594,6 +665,7 @@ export function Tui({ project, runner, logs, quit }: Props) {
         filtering={filtering}
         combined={combined}
         selecting={visual ? selection ? selection.to - selection.from + 1 : 1 : null}
+        searching={searchTyping ? { text: search, matches: matches.length } : null}
       />
     </Box>
   );
