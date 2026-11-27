@@ -57,8 +57,10 @@ export function Tui({ project, runner, logs, quit }: Props) {
   const [offset, setOffset] = useState(0);
   /** The highlighted log line, counted up from the newest line on screen. */
   const [logCursor, setLogCursor] = useState(0);
-  /** Where a Shift+↑/↓ selection started, as a position among all lines in view (oldest is 0). */
+  /** Where a selection started, as a position among all lines in view (oldest is 0). */
   const [logAnchor, setLogAnchor] = useState<number | null>(null);
+  /** Visual mode (V): the selection grows with plain arrows until it's copied or cancelled. */
+  const [visual, setVisual] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
@@ -126,9 +128,13 @@ export function Tui({ project, runner, logs, quit }: Props) {
   const selection = logAnchor === null ? null : { from: Math.min(logAnchor, cursorIndex), to: Math.max(logAnchor, cursorIndex) };
   const isHighlighted = (i: number) =>
     selection ? firstOnScreen + i >= selection.from && firstOnScreen + i <= selection.to : lines[i] === cursorLine;
+  const clearSelection = () => {
+    setLogAnchor(null);
+    setVisual(false);
+  };
   const resetLogCursor = () => {
     setLogCursor(0);
-    setLogAnchor(null);
+    clearSelection();
   };
   const sidebarWindow = visibleWindow(items, selected, listHeight);
 
@@ -187,7 +193,7 @@ export function Tui({ project, runner, logs, quit }: Props) {
       const clicked = lineAtRow(lineRows, event.row - FIRST_LOG_ROW);
       if (clicked !== null) {
         setLogCursor(lines.length - 1 - clicked);
-        setLogAnchor(null);
+        clearSelection();
       }
       return;
     }
@@ -307,8 +313,10 @@ export function Tui({ project, runner, logs, quit }: Props) {
     const pageBy = inList ? (n: number) => move(-n) : scroll;
 
     const extend = key.shift && (key.upArrow || key.downArrow) && !inList;
-    // Any other cursor move in the logs drops the selection; Shift+↑/↓ starts or grows it.
-    if (!inList && (key.upArrow || key.downArrow || input === "k" || input === "j")) setLogAnchor(extend ? logAnchor ?? cursorIndex : null);
+    // Outside visual mode a plain move in the logs drops the selection; Shift+↑/↓ starts or grows it.
+    if (!inList && !visual && (key.upArrow || key.downArrow || input === "k" || input === "j")) {
+      setLogAnchor(extend ? logAnchor ?? cursorIndex : null);
+    }
 
     if (extend) moveLogCursor(key.upArrow ? 1 : -1);
     else if (key.upArrow || input === "k") line(1);
@@ -331,7 +339,9 @@ export function Tui({ project, runner, logs, quit }: Props) {
       }
     }
     else if (key.tab || key.leftArrow || key.rightArrow || input === "h" || input === "l") {
-      if (view.sidebar) setFocus((f) => (f === "list" ? "logs" : "list"));
+      if (!view.sidebar) return true;
+      clearSelection();
+      setFocus((f) => (f === "list" ? "logs" : "list"));
     } else return false;
     return true;
   };
@@ -386,6 +396,11 @@ export function Tui({ project, runner, logs, quit }: Props) {
         void setView({ sidebar: showing });
         return setFocus(showing ? "list" : "logs");
       }
+      case "V":
+        if (visual) return clearSelection();
+        setFocus("logs");
+        setLogAnchor(cursorIndex);
+        return setVisual(true);
       case "y":
       case "Y": {
         // With the logs focused, y copies the selection or highlighted line; otherwise, and with Y, the whole screen.
@@ -394,6 +409,8 @@ export function Tui({ project, runner, logs, quit }: Props) {
           ? logs.tail(viewIds, level, Number.MAX_SAFE_INTEGER, 0).lines.slice(selection.from, selection.to + 1)
           : inLogs && cursorLine ? [cursorLine] : lines;
         if (chosen.length === 0) return showNotice("No log lines on screen to copy");
+        // Like vim and tmux, copying ends the selection.
+        clearSelection();
         copyToClipboard(plainText(chosen, multiApp, shortName))
           .then(() => showNotice(`Copied ${plural(chosen.length, "line")}`))
           .catch((error: Error) => showNotice(`Couldn't copy: ${error.message}`));
@@ -486,7 +503,7 @@ export function Tui({ project, runner, logs, quit }: Props) {
     }
 
     if (key.escape) {
-      if (logAnchor !== null) return setLogAnchor(null);
+      if (logAnchor !== null) return clearSelection();
       return filter ? clearFilter() : undefined;
     }
     if (key.return) return void runner.start(targets);
@@ -569,7 +586,15 @@ export function Tui({ project, runner, logs, quit }: Props) {
           )}
         </Box>
       </Box>
-      <Footer stopping={stopping} confirm={confirm} prompt={prompt} notice={notice} filtering={filtering} combined={combined} />
+      <Footer
+        stopping={stopping}
+        confirm={confirm}
+        prompt={prompt}
+        notice={notice}
+        filtering={filtering}
+        combined={combined}
+        selecting={visual ? selection ? selection.to - selection.from + 1 : 1 : null}
+      />
     </Box>
   );
 }

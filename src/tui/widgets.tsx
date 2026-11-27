@@ -38,6 +38,8 @@ export function Footer(props: {
   notice: string | null;
   filtering: boolean;
   combined: boolean;
+  /** Lines selected in visual mode, or null outside it. */
+  selecting: number | null;
 }) {
   if (props.stopping) return <Text dimColor>Stopping everything devx started… (Ctrl+C again to force)</Text>;
   if (props.confirm) {
@@ -53,6 +55,14 @@ export function Footer(props: {
         {picking && choices.map((c, i) => (i === choice ? <Text key={c} inverse>{` ${c} `}</Text> : <Text key={c}>{` ${c} `}</Text>))}
         {hint && <Text color="yellow">{` ${hint}`}</Text>}
         <Text dimColor>{picking ? " · ↑↓ pick · enter ok · or type a new name · esc cancel" : " · enter ok · esc cancel"}</Text>
+      </Text>
+    );
+  }
+  if (props.selecting !== null) {
+    return (
+      <Text wrap="truncate-end">
+        <Text color="black" backgroundColor="cyan">{" VISUAL "}</Text>
+        <Text dimColor>{` ${props.selecting} line${props.selecting === 1 ? "" : "s"} · ↑↓ j k pgup pgdn extend · y copy · esc cancel`}</Text>
       </Text>
     );
   }
@@ -83,7 +93,7 @@ const KEYS: [string, string][] = [
   ["R", "rename the selected preset"],
   ["c", "combined logs or the selection's logs"],
   ["e", "log level: all → warnings and errors → errors only"],
-  ["shift+↑↓ · esc", "select several log lines from the highlighted one · clear the selection"],
+  ["shift+↑↓ · V", "select log lines from the highlighted one · or start a selection, then move"],
   ["y · Y", "copy the selected or highlighted log lines (logs focused) · every line on screen"],
   ["L", "open all the lines in view in VS Code"],
   ["w", "wrap long log lines instead of cutting them off"],
