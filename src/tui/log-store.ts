@@ -60,6 +60,8 @@ export class LogStore {
     runner.on("exited", (app, code) => this.add(app.id, `exited with code ${code}`, true, code === 0 ? "info" : "error"));
     runner.on("stopped", (app) => this.add(app.id, "stopped", true, "info"));
     runner.on("blocked", (app, reason) => this.add(app.id, `not started: ${reason}`, true, "error"));
+    runner.on("restarting", (app, attempt, delayMs) => this.add(app.id, `restarting in ${seconds(delayMs)} (crash ${attempt} in a row)`, true, "warn"));
+    runner.on("gaveUp", (app, crashes) => this.add(app.id, `crashed ${crashes + 1} times in a row, not restarting again`, true, "error"));
   }
 
   errorCount(appId: string): number {
@@ -80,3 +82,6 @@ export class LogStore {
     this.version++;
   }
 }
+
+/** "1s", "2.5s": restart delays as people read them. */
+export const seconds = (ms: number) => `${Math.round(ms / 100) / 10}s`;

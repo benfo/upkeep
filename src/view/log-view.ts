@@ -46,6 +46,10 @@ export function attachLogView(runner: Runner, apps: App[]): void {
     if (pending.has(app.id)) settle(app, `${pc.red("●")} ${app.name.padEnd(width)} ${pc.red(`exited (${code})`)}`);
   });
 
+  runner.on("restarting", (app, attempt, delayMs) =>
+    console.log(`${tag(app)} ${pc.yellow(`restarting in ${Math.round(delayMs / 100) / 10}s (crash ${attempt} in a row)`)}`));
+  runner.on("gaveUp", (app, crashes) => console.log(`${tag(app)} ${pc.red(`crashed ${crashes + 1} times in a row, not restarting again`)}`));
+
   runner.on("blocked", (app, reason) => {
     console.log(`${tag(app)} ${pc.red(`not started: ${reason}`)}`);
     settle(app, `${pc.red("⊘")} ${app.name.padEnd(width)} ${pc.red(reason)}`);

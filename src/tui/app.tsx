@@ -13,7 +13,7 @@ import { copyToClipboard, openInEditor, plainText } from "./log-export.js";
 import { fitToHeight, lineAtRow, rowsOf } from "./log-rows.js";
 import { findMatches, matchAtOrBefore, nextMatch, splitOnMatches } from "./log-search.js";
 import { Palette, searchCommands, type PaletteCommand } from "./palette.js";
-import type { Level, LogStore } from "./log-store.js";
+import { seconds, type Level, type LogStore } from "./log-store.js";
 import { appsOf, buildItems, holderLabel, keyOf, shortName, SidebarRow, visibleWindow, type Selectable } from "./sidebar.js";
 import { Footer, Help, Scrollbar, ViewMenu, type Confirm, type Prompt } from "./widgets.js";
 
@@ -213,7 +213,8 @@ export function Tui({ project, runner, logs, quit }: Props) {
       if (took >= SLOW_START_MS) tellDesktop(`${shortName(app.id)} is ready`, `Took ${Math.round(took / 1000)}s${url ? ` · ${url}` : ""}`);
     };
     const onExit = (app: App, code: number | null) => {
-      if (code === 0) return;
+      // A restart is about to be announced, and a desktop toast per crash would pile up.
+      if (code === 0 || app.restart) return;
       showNotice(`${shortName(app.id)} exited with code ${code} · select it and press e for errors`);
       tellDesktop(`${shortName(app.id)} crashed`, `Exited with code ${code}`);
     };
@@ -226,6 +227,12 @@ export function Tui({ project, runner, logs, quit }: Props) {
         showNotice(`${shortName(app.id)} not started: :${port} is held by ${holder}${hint}`);
       });
     };
+    const onRestarting = (app: App, attempt: number, delayMs: number) =>
+      showNotice(`${shortName(app.id)} crashed · restarting in ${seconds(delayMs)}${attempt > 1 ? ` (crash ${attempt} in a row)` : ""} · s cancels`);
+    const onGaveUp = (app: App, crashes: number) => {
+      showNotice(`${shortName(app.id)} crashed ${crashes + 1} times in a row · not restarting again · e for errors`);
+      tellDesktop(`${shortName(app.id)} keeps crashing`, `Gave up after ${crashes + 1} crashes in a row`);
+    };
     const onBlocked = (app: App, reason: string) => {
       showNotice(`${shortName(app.id)} not started: ${reason}`);
       tellDesktop(`${shortName(app.id)} didn't start`, reason);
@@ -235,7 +242,11 @@ export function Tui({ project, runner, logs, quit }: Props) {
     runner.on("exited", onExit);
     runner.on("blocked", onBlocked);
     runner.on("alreadyRunning", onAlreadyRunning);
+    runner.on("restarting", onRestarting);
+    runner.on("gaveUp", onGaveUp);
     return () => {
+      runner.off("restarting", onRestarting);
+      runner.off("gaveUp", onGaveUp);
       runner.off("alreadyRunning", onAlreadyRunning);
       runner.off("starting", onStart);
       runner.off("ready", onReady);
@@ -330,7 +341,8 @@ export function Tui({ project, runner, logs, quit }: Props) {
       },
     });
   };
-  const stop = (apps: App[]) => apps.filter((a) => isActive(runner.state(a.id))).forEach((a) => void runner.stopApp(a));
+  const stop = (apps: App[]) =>
+    apps.filter((a) => isActive(runner.state(a.id)) || runner.restartPending(a.id)).forEach((a) => void runner.stopApp(a));
   const restart = (apps: App[]) => apps.forEach((a) => void runner.stopApp(a).then(() => runner.start([a])));
 
   const presets = {

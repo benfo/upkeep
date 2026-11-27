@@ -94,6 +94,55 @@ describe("Runner", () => {
     });
   });
 
+  describe("restart after a crash", () => {
+    const quick = { firstDelayMs: 10, maxDelayMs: 40, attempts: 3, stableMs: 60_000 };
+
+    it("starts a crashed app again, waiting longer each time, and gives up after the set attempts", async () => {
+      const runner = new Runner({ watch: false, restart: quick });
+      const crash = script("crash", "process.exit(1)", { restart: true });
+      const delays: number[] = [];
+      runner.on("restarting", (_, attempt, delayMs) => delays.push(delayMs));
+
+      const gaveUp = once(runner, "gaveUp");
+      await runner.start([crash]);
+      const [, crashes] = await gaveUp;
+
+      assert.deepEqual(delays, [10, 20, 40]);
+      assert.equal(crashes, 3);
+      assert.equal(runner.restartPending(crash.id), false);
+      assert.deepEqual(runner.state(crash.id), { status: "exited", code: 1 });
+    });
+
+    it("leaves apps that aren't set to restart, and clean exits, alone", async () => {
+      const runner = new Runner({ watch: false, restart: quick });
+      let restarts = 0;
+      runner.on("restarting", () => restarts++);
+
+      const exits = once(runner, "exited");
+      await runner.start([script("crash", "process.exit(1)")]);
+      await exits;
+      const clean = once(runner, "exited");
+      await runner.start([script("done", "process.exit(0)", { restart: true })]);
+      await clean;
+
+      assert.equal(restarts, 0);
+    });
+
+    it("cancels a waiting restart when the app is stopped", async () => {
+      const runner = new Runner({ watch: false, restart: { ...quick, firstDelayMs: 60_000 } });
+      const crash = script("crash", "process.exit(1)", { restart: true });
+
+      const restarting = once(runner, "restarting");
+      await runner.start([crash]);
+      await restarting;
+      assert.equal(runner.restartPending(crash.id), true);
+
+      await runner.stopApp(crash);
+      assert.equal(runner.restartPending(crash.id), false);
+      assert.deepEqual(runner.state(crash.id), { status: "stopped" });
+    });
+  });
+
   it("fills in $PORT in shell commands and sets PORT in the environment", async () => {
     const port = await freePort();
     const runner = new Runner({ watch: false });

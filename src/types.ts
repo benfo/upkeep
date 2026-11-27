@@ -22,4 +22,6 @@ export type App = {
   watchCommand: string[] | null;
   /** Ids of apps that must be ready before this one starts; they're started too if they aren't running. */
   dependsOn?: string[];
+  /** Start it again after a crash, waiting longer each time. Set with "restart": true in .devx.json overrides. */
+  restart?: boolean;
 };

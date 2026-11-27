@@ -8,7 +8,7 @@ export const CONFIG_FILE = ".devx.json";
 
 export type CustomApp = { id: string; command: string; cwd?: string; port?: number };
 
-export type AppOverride = { launchProfile?: string; port?: number; dependsOn?: string[] };
+export type AppOverride = { launchProfile?: string; port?: number; dependsOn?: string[]; restart?: boolean };
 
 export type Grouping = "folder" | "kind" | "status" | "none";
 export type Sorting = "recent" | "used" | "name" | "status";
@@ -108,6 +108,7 @@ export function applyOverrides(apps: App[], config: DevxConfig): App[] {
       command: withProfile(app.command)!,
       watchCommand: withProfile(app.watchCommand),
       ...(override.dependsOn && { dependsOn: override.dependsOn }),
+      ...(override.restart !== undefined && { restart: override.restart }),
     };
   });
 }

@@ -14,6 +14,10 @@ export type RunnerEvents = {
   stopped: [app: App];
   /** Not started because a dependency failed, never became ready, or can't be found. */
   blocked: [app: App, reason: string];
+  /** A crashed app set to restart will start again after `delayMs`; `attempt` counts crashes in a row. */
+  restarting: [app: App, attempt: number, delayMs: number];
+  /** A crashed app set to restart crashed too often in a row, so it's left exited. */
+  gaveUp: [app: App, crashes: number];
 };
 
 /** Only apps devx has started this session have a state. */
@@ -30,9 +34,21 @@ export type RunnerOptions = {
   lookup?: (id: string) => App | undefined;
   /** How long to wait for a dependency to become ready before giving up on its dependents. */
   readyTimeoutMs?: number;
+  restart?: Partial<RestartPolicy>;
+};
+
+export type RestartPolicy = {
+  /** Wait before the first restart; each crash in a row doubles it, up to `maxDelayMs`. */
+  firstDelayMs: number;
+  maxDelayMs: number;
+  /** Crashes in a row before giving up. */
+  attempts: number;
+  /** A run at least this long wasn't a crash loop, so the count starts over. */
+  stableMs: number;
 };
 
 const READY_TIMEOUT_MS = 120_000;
+const RESTART_POLICY: RestartPolicy = { firstDelayMs: 1000, maxDelayMs: 30_000, attempts: 5, stableMs: 60_000 };
 
 export const isActive = (state: AppState | undefined) =>
   state?.status === "starting" || state?.status === "ready";
@@ -60,7 +76,7 @@ const spawnStreaming = (command: string, args: string[], cwd: string, shell = fa
 
 type Child = ReturnType<typeof spawnStreaming>;
 
-type Running = { app: App; process: Child; ready: boolean };
+type Running = { app: App; process: Child; ready: boolean; startedAt: number };
 
 export class Runner extends EventEmitter<RunnerEvents> {
   private readonly running = new Map<string, Running>();
@@ -68,23 +84,46 @@ export class Runner extends EventEmitter<RunnerEvents> {
   private readonly startedCompose = new Map<string, App>();
   /** Apps being stopped on purpose, so their exit isn't reported as a crash. */
   private readonly stoppingIds = new Set<string>();
+  /** Crashes in a row per app set to restart, and the timer for the restart that's waiting. */
+  private readonly crashes = new Map<string, number>();
+  private readonly restartTimers = new Map<string, NodeJS.Timeout>();
+  private readonly restartPolicy: RestartPolicy;
   private stopping = false;
 
   constructor(private readonly options: RunnerOptions) {
     super();
+    this.restartPolicy = { ...RESTART_POLICY, ...options.restart };
+  }
+
+  /** Whether a crashed app is waiting to be started again. */
+  restartPending(id: string): boolean {
+    return this.restartTimers.has(id);
+  }
+
+  private cancelRestart(id: string): void {
+    clearTimeout(this.restartTimers.get(id));
+    this.restartTimers.delete(id);
   }
 
   state(id: string): AppState | undefined {
     return this.states.get(id);
   }
 
-  /** Starts the apps and anything they depend on, each app once its dependencies are ready. */
+  /** Starts the apps and anything they depend on, each app once its dependencies are ready. A start by hand resets the crash count. */
   async start(apps: App[]): Promise<void> {
+    for (const app of apps) this.crashes.delete(app.id);
+    return this.launch(apps);
+  }
+
+  private async launch(apps: App[]): Promise<void> {
     const { all, problems } = this.withDependencies(apps);
 
     // Claimed up front so a second batch can't start an app still queued behind this batch's dependencies.
     const fresh = all.filter((a) => !isActive(this.states.get(a.id)));
-    for (const app of fresh) this.states.set(app.id, { status: "starting" });
+    for (const app of fresh) {
+      this.cancelRestart(app.id);
+      this.states.set(app.id, { status: "starting" });
+    }
 
     // Containers usually back the apps (databases, gateways), so apps without declared dependencies
     // still wait for this batch's containers to be up, as they always have.
@@ -184,6 +223,8 @@ export class Runner extends EventEmitter<RunnerEvents> {
   }
 
   async stopApp(app: App): Promise<void> {
+    this.cancelRestart(app.id);
+    this.crashes.delete(app.id);
     this.stoppingIds.add(app.id);
     const entry = this.running.get(app.id);
     if (entry) await killTree(entry.process);
@@ -199,6 +240,7 @@ export class Runner extends EventEmitter<RunnerEvents> {
   async stop(): Promise<void> {
     if (this.stopping) return;
     this.stopping = true;
+    for (const id of [...this.restartTimers.keys()]) this.cancelRestart(id);
 
     await Promise.all([...this.running.values()].map(({ process }) => killTree(process)));
     await Promise.all(
@@ -236,7 +278,7 @@ export class Runner extends EventEmitter<RunnerEvents> {
   }
 
   private track(app: App, process: Child): void {
-    const entry: Running = { app, process, ready: false };
+    const entry: Running = { app, process, ready: false, startedAt: Date.now() };
     this.running.set(app.id, entry);
     const gone = () => this.stopping || this.running.get(app.id) !== entry;
 
@@ -265,13 +307,33 @@ export class Runner extends EventEmitter<RunnerEvents> {
 
     process.then((result) => {
       if (this.running.get(app.id) === entry) this.running.delete(app.id);
-      if (!this.stopping && !this.stoppingIds.has(app.id)) this.exited(app, result.exitCode ?? null);
+      if (!this.stopping && !this.stoppingIds.has(app.id)) this.exited(app, result.exitCode ?? null, Date.now() - entry.startedAt);
     });
   }
 
-  private exited(app: App, code: number | null): void {
+  /** `ranMs` is how long the process ran, or undefined when it never got going, such as a failed compose up. */
+  private exited(app: App, code: number | null, ranMs?: number): void {
     this.states.set(app.id, { status: "exited", code });
     this.emit("exited", app, code);
+    if (app.restart && code !== 0 && !this.stopping) this.scheduleRestart(app, ranMs ?? 0);
+  }
+
+  private scheduleRestart(app: App, ranMs: number): void {
+    const policy = this.restartPolicy;
+    const crashes = (ranMs >= policy.stableMs ? 0 : this.crashes.get(app.id) ?? 0) + 1;
+    this.crashes.set(app.id, crashes);
+    if (crashes > policy.attempts) {
+      this.crashes.delete(app.id);
+      this.emit("gaveUp", app, crashes - 1);
+      return;
+    }
+
+    const delayMs = Math.min(policy.firstDelayMs * 2 ** (crashes - 1), policy.maxDelayMs);
+    this.restartTimers.set(app.id, setTimeout(() => {
+      this.restartTimers.delete(app.id);
+      void this.launch([app]);
+    }, delayMs));
+    this.emit("restarting", app, crashes, delayMs);
   }
 }
 

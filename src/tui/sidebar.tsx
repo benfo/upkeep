@@ -176,6 +176,7 @@ function statusDot(app: App, runner: Runner, busy: ReadonlyMap<string, PortOwner
   const state = runner.state(app.id);
   if (state?.status === "ready") return <Text color="green">●</Text>;
   if (state?.status === "starting") return <Text color="green">◌</Text>;
+  if (runner.restartPending(app.id)) return <Text color="yellow">↻</Text>;
   if (state?.status === "exited") return <Text color="red">●</Text>;
   if (state?.status === "blocked") return <Text color="red">⊘</Text>;
   if (busy.has(app.id)) return <Text color="yellow">●</Text>;
