@@ -9,7 +9,7 @@ import { buildItems, type Item, type ListOptions } from "./sidebar.js";
 const rs = app("dotnet:Platform.Api.RS", "dotnet", "backend/Platform.Api/Platform.Api.RS/Platform.Api.RS.csproj");
 const dashboard = app("dotnet:Platform.Dashboard", "dotnet", "backend/Platform.Api/Platform.Dashboard/Platform.Dashboard.csproj");
 const web = app("node:web", "node", "frontend/apps/web/package.json");
-const gateway = app("compose:mcp/agentgateway:agentgateway", "compose", "mcp/agentgateway/docker-compose.yaml");
+const gateway = app("compose:infra/proxy:proxy", "compose", "infra/proxy/docker-compose.yaml");
 const pg = app("compose:pg", "compose", "docker-compose.yml");
 const apps = [rs, dashboard, web, gateway, pg];
 
@@ -36,7 +36,7 @@ describe("buildItems", () => {
     assert.deepEqual(await list({ view: { group: "folder", sort: "name", runningOnly: false, sidebar: true, wrap: false, notify: true } }), [
       "# backend/Platform.Api", rs.id, dashboard.id,
       "# frontend/apps", web.id,
-      "# mcp/agentgateway", gateway.id,
+      "# infra/proxy", gateway.id,
       "# repo root", pg.id,
     ]);
   });
