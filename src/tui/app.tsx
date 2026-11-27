@@ -1,0 +1,497 @@
+import { Box, Text, useInput, useWindowSize, type Key } from "ink";
+import open from "open";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { saveConfig, type DevxConfig, type Grouping, type Sorting, type ViewSettings } from "../config.js";
+import type { Project } from "../discovery/index.js";
+import { isActive, type Runner } from "../runner/runner.js";
+import type { App } from "../types.js";
+import { useBusyPorts, useMouse, useNotice, usePolled } from "./hooks.js";
+import type { Level, LogStore } from "./log-store.js";
+import { appsOf, buildItems, keyOf, shortName, SidebarRow, visibleWindow, type Selectable } from "./sidebar.js";
+import { Footer, Help, Scrollbar, ViewMenu, type Confirm, type Prompt } from "./widgets.js";
+
+const COLOURS = ["cyan", "magenta", "yellow", "green", "blue", "red"] as const;
+const SIDEBAR_WIDTH = 44;
+/** Screen row (1-based) of the first list item: border, then the list title. */
+const FIRST_LIST_ROW = 3;
+const WHEEL_LINES = 3;
+const DOUBLE_CLICK_MS = 400;
+
+const NEXT_LEVEL: Record<Level, Level> = { info: "warn", warn: "error", error: "info" };
+const LEVEL_TITLES: Record<Level, string> = { info: "", warn: " · warnings and errors", error: " · errors only" };
+const LEVEL_COLOURS: Record<Level, string | undefined> = { info: undefined, warn: "yellow", error: "red" };
+const NEXT_GROUP: Record<Grouping, Grouping> = { folder: "kind", kind: "status", status: "none", none: "folder" };
+const NEXT_SORT: Record<Sorting, Sorting> = { recent: "used", used: "name", name: "status", status: "recent" };
+const SORT_NAMES: Record<Sorting, string> = { recent: "recently used", used: "most used", name: "name", status: "status" };
+
+type Pane = "list" | "logs";
+type Overlay = "help" | "view" | null;
+
+type Props = { project: Project; runner: Runner; logs: LogStore; quit: () => void };
+
+export function Tui({ project, runner, logs, quit }: Props) {
+  const { columns, rows } = useWindowSize();
+  usePolled(() => logs.version, 100);
+  const busy = useBusyPorts(project.apps, runner);
+  const [notice, showNotice] = useNotice();
+
+  const [config, setConfig] = useState(project.config);
+  /** The latest config, for event handlers that outlive the render they were created in. */
+  const configRef = useRef(config);
+  const saving = useRef<Promise<void>>(Promise.resolve());
+
+  const [focus, setFocus] = useState<Pane>("list");
+  const [overlay, setOverlay] = useState<Overlay>(null);
+  const [filter, setFilter] = useState("");
+  const [filtering, setFiltering] = useState(false);
+  /** The selected row by identity, so it stays put when sorting or filtering moves rows around. */
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [combined, setCombined] = useState(false);
+  const [pinned, setPinned] = useState<ReadonlySet<string>>(new Set());
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [showHidden, setShowHidden] = useState(false);
+  const [level, setLevel] = useState<Level>("info");
+  const [offset, setOffset] = useState(0);
+  const [stopping, setStopping] = useState(false);
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
+  const [prompt, setPrompt] = useState<Prompt | null>(null);
+  const lastClick = useRef({ key: "", at: 0 });
+
+  const { view } = config;
+  const activeFocus: Pane = view.sidebar ? focus : "logs";
+  const runningApps = project.apps.filter((a) => isActive(runner.state(a.id)));
+  const hidden = useMemo(() => new Set(config.hidden), [config]);
+
+  const updateConfig = (change: (c: DevxConfig) => DevxConfig): Promise<void> => {
+    const next = change(configRef.current);
+    configRef.current = next;
+    setConfig(next);
+    // Writes are chained so a slow earlier write can't land after, and overwrite, a later one.
+    saving.current = saving.current.then(() => saveConfig(project.root, next)).catch(() => undefined);
+    return saving.current;
+  };
+  const setView = (change: Partial<ViewSettings>) => updateConfig((c) => ({ ...c, view: { ...c.view, ...change } }));
+
+  const items = buildItems(project.apps, config, {
+    filter,
+    showHidden,
+    expanded,
+    stateOf: (a) => runner.state(a.id),
+    only: view.runningOnly ? (a) => { const s = runner.state(a.id); return !!s && s.status !== "stopped"; } : null,
+  });
+  const selectable = items.filter((i): i is Selectable => i.type !== "header");
+  const selectedIndex = Math.max(selectable.findIndex((i) => keyOf(i) === selectedKey), 0);
+  const selected = selectable[selectedIndex];
+  const targets = appsOf(selected);
+
+  const colours = useMemo(
+    () => new Map(project.apps.map((a, i) => [a.id, COLOURS[i % COLOURS.length]!])),
+    [project],
+  );
+
+  const bodyHeight = Math.max(rows - 1, 5);
+  const listHeight = bodyHeight - 3;
+  const logHeight = bodyHeight - 3;
+  const viewIds: ReadonlySet<string> = combined
+    ? pinned.size > 0 ? pinned : new Set(project.apps.map((a) => a.id))
+    : new Set(targets.map((a) => a.id));
+  const { lines, total } = logs.tail(viewIds, level, logHeight, offset);
+  const maxOffset = Math.max(total - logHeight, 0);
+  const sidebarWindow = visibleWindow(items, selected, listHeight);
+  // Exact widths, because a flex column grows to fit its longest line and would push past the border
+  // instead of truncating. Each pane loses 2 columns to its border, 1 to padding and 1 to the scrollbar.
+  const listWidth = SIDEBAR_WIDTH - 4;
+  const logWidth = Math.max(columns - (view.sidebar ? SIDEBAR_WIDTH : 0) - 4, 10);
+
+  const currentKey = selected ? keyOf(selected) : "";
+  useEffect(() => {
+    if (!combined) setOffset(0);
+  }, [currentKey]);
+
+  useEffect(() => {
+    const onStart = (app: App) => {
+      void updateConfig((c) => ({
+        ...c,
+        usage: { ...c.usage, [app.id]: { lastStarted: Date.now(), starts: (c.usage[app.id]?.starts ?? 0) + 1 } },
+      }));
+    };
+    const onExit = (app: App, code: number | null) => {
+      if (code !== 0) showNotice(`${shortName(app.id)} exited with code ${code} · select it and press e for errors`);
+    };
+    runner.on("starting", onStart);
+    runner.on("exited", onExit);
+    return () => {
+      runner.off("starting", onStart);
+      runner.off("exited", onExit);
+    };
+  }, [runner, showNotice]);
+
+  const select = (item: Selectable | undefined) => item && setSelectedKey(keyOf(item));
+  const moveTo = (index: number) => select(selectable[Math.min(Math.max(index, 0), selectable.length - 1)]);
+  const move = (delta: number) => moveTo(selectedIndex + delta);
+  /** Positive scrolls back towards older lines. */
+  const scroll = (lines: number) => setOffset((o) => Math.min(Math.max(o + lines, 0), maxOffset));
+
+  useMouse((event) => {
+    const overList = view.sidebar && event.column <= SIDEBAR_WIDTH;
+    if (event.type === "wheel") {
+      if (overList) move(event.up ? -1 : 1);
+      else scroll(event.up ? WHEEL_LINES : -WHEEL_LINES);
+      return;
+    }
+
+    if (prompt || confirm) return;
+    setOverlay(null);
+    setFocus(overList ? "list" : "logs");
+    if (!overList) return;
+
+    const item = sidebarWindow.rows[event.row - FIRST_LIST_ROW];
+    if (!item || item.type === "header") return;
+    const key = keyOf(item);
+    const now = Date.now();
+    const doubleClick = lastClick.current.key === key && now - lastClick.current.at < DOUBLE_CLICK_MS;
+    lastClick.current = { key, at: doubleClick ? 0 : now };
+    select(item);
+    if (doubleClick) void runner.start(appsOf(item));
+  });
+
+  const stopAndQuit = () => {
+    setConfirm(null);
+    setStopping(true);
+    const ids = runningApps.map((a) => a.id);
+    const saved = ids.length > 0 ? updateConfig((c) => ({ ...c, lastSession: ids })) : Promise.resolve();
+    void saved.finally(quit);
+  };
+
+  /** Runs `action` straight away for one service, or after a confirmation when it hits a whole preset. */
+  const onTargets = (verb: string, action: (apps: App[]) => void) => {
+    if (selected?.type !== "preset") return action(targets);
+    setConfirm({ message: `${verb} ${plural(targets.length, "service")} in ${selected.name}?`, yes: () => action(targets) });
+  };
+  const stop = (apps: App[]) => apps.filter((a) => isActive(runner.state(a.id))).forEach((a) => void runner.stopApp(a));
+  const restart = (apps: App[]) => apps.forEach((a) => void runner.stopApp(a).then(() => runner.start([a])));
+
+  const presets = {
+    save: (name: string) => {
+      const ids = runningApps.map((a) => a.id);
+      void updateConfig((c) => ({ ...c, presets: { ...c.presets, [name]: ids } }));
+      showNotice(`Saved preset ${name} with ${plural(ids.length, "service")}`);
+    },
+    create: () =>
+      setPrompt({
+        label: `New preset from ${plural(runningApps.length, "running service")}: `,
+        text: "",
+        hint: (name) => (name in config.presets ? "exists; you'll be asked before it's replaced" : null),
+        submit: (name) => {
+          if (!(name in config.presets)) return presets.save(name);
+          setConfirm({ message: `Replace preset ${name}?`, yes: () => presets.save(name) });
+        },
+      }),
+    addTo: (app: App) =>
+      setPrompt({
+        label: `Add ${shortName(app.id)} to preset: `,
+        text: "",
+        choices: Object.keys(config.presets).filter((name) => !config.presets[name]!.includes(app.id)),
+        hint: (name) => {
+          if (!name) return "type a name for a new preset";
+          if (!(name in config.presets)) return `creates preset ${name}`;
+          return config.presets[name]!.includes(app.id) ? "already in it" : null;
+        },
+        submit: (name) => {
+          if (config.presets[name]?.includes(app.id)) return showNotice(`${shortName(app.id)} is already in ${name}`);
+          void updateConfig((c) => ({ ...c, presets: { ...c.presets, [name]: [...(c.presets[name] ?? []), app.id] } }));
+          showNotice(`Added ${shortName(app.id)} to ${name}`);
+        },
+      }),
+    removeFrom: (preset: string, app: App) => {
+      void updateConfig((c) => ({ ...c, presets: { ...c.presets, [preset]: c.presets[preset]!.filter((id) => id !== app.id) } }));
+      showNotice(`Removed ${shortName(app.id)} from ${preset} · a adds it back`);
+    },
+    rename: (from: string) =>
+      setPrompt({
+        label: `Rename ${from} to: `,
+        text: from,
+        hint: (name) => (name !== from && name in config.presets ? "that name is taken" : null),
+        submit: (name) => {
+          if (name === from) return;
+          if (name in config.presets) return showNotice(`A preset called ${name} already exists`);
+          void updateConfig((c) => ({
+            ...c,
+            presets: Object.fromEntries(Object.entries(c.presets).map(([n, ids]) => [n === from ? name : n, ids])),
+          }));
+          setExpanded((e) => (e.has(from) ? new Set([...e].map((n) => (n === from ? name : n))) : e));
+          setSelectedKey(`p:${name}`);
+          showNotice(`Renamed ${from} to ${name}`);
+        },
+      }),
+    delete: (name: string) =>
+      setConfirm({
+        message: `Delete preset ${name}?`,
+        yes: () => {
+          void updateConfig((c) => ({ ...c, presets: Object.fromEntries(Object.entries(c.presets).filter(([n]) => n !== name)) }));
+          showNotice(`Deleted preset ${name}`);
+        },
+      }),
+    toggle: (name: string) =>
+      setExpanded((e) => (e.has(name) ? new Set([...e].filter((n) => n !== name)) : new Set(e).add(name))),
+  };
+
+  const viewMenu = [
+    { key: "g", label: "group by", value: view.group, run: () => setView({ group: NEXT_GROUP[view.group] }) },
+    { key: "t", label: "sort by", value: SORT_NAMES[view.sort], run: () => setView({ sort: NEXT_SORT[view.sort] }) },
+    { key: "r", label: "running only", value: onOff(view.runningOnly), run: () => setView({ runningOnly: !view.runningOnly }) },
+    { key: ".", label: "hidden services", value: showHidden ? "shown" : "hidden", run: () => setShowHidden((s) => !s) },
+    {
+      key: "l",
+      label: "restore last session",
+      value: onOff(config.restoreLastSession),
+      run: () => updateConfig((c) => ({ ...c, restoreLastSession: !c.restoreLastSession })),
+    },
+  ];
+
+  /** Keys that move within the focused pane. Returns true when it handled the key. */
+  const navigate = (input: string, key: Key): boolean => {
+    const page = (activeFocus === "list" ? listHeight : logHeight) - 1;
+    const half = Math.floor(page / 2);
+    // In the list a step moves the selection; in the logs it scrolls, positive meaning back towards older lines.
+    const step = activeFocus === "list" ? (n: number) => move(-n) : scroll;
+
+    if (key.upArrow || input === "k") step(1);
+    else if (key.downArrow || input === "j") step(-1);
+    else if (key.pageUp) step(page);
+    else if (key.pageDown) step(-page);
+    else if (key.ctrl && input === "u") step(half);
+    else if (key.ctrl && input === "d") step(-half);
+    else if (key.home || input === "g") activeFocus === "list" ? moveTo(0) : setOffset(maxOffset);
+    else if (key.end || input === "G") activeFocus === "list" ? moveTo(selectable.length - 1) : setOffset(0);
+    else if (key.tab || key.leftArrow || key.rightArrow || input === "h" || input === "l") {
+      if (view.sidebar) setFocus((f) => (f === "list" ? "logs" : "list"));
+    } else return false;
+    return true;
+  };
+
+  /** Single-key commands on the main screen. */
+  const command = (input: string) => {
+    const app = selected && selected.type !== "preset" ? selected.app : null;
+    switch (input) {
+      case "q":
+        if (runningApps.length === 0) return stopAndQuit();
+        return setConfirm({ message: `Stop ${plural(runningApps.length, "running service")} and quit?`, yes: stopAndQuit, yesKey: "q" });
+      case "s": return onTargets("Stop", stop);
+      case "r": return onTargets("Restart", restart);
+      case "o": {
+        if (!app) return showNotice("Select a service to open");
+        const url = urlOf(app, runner);
+        if (!url) return showNotice(`No URL known for ${shortName(app.id)}`);
+        void open(url);
+        return showNotice(`Opening ${url}`);
+      }
+      case "p": return setPinned((p) => togglePins(p, targets));
+      case " ":
+        if (selected?.type === "preset") return presets.toggle(selected.name);
+        if (selected?.type === "member") {
+          presets.toggle(selected.preset);
+          return setSelectedKey(`p:${selected.preset}`);
+        }
+        return;
+      case "n":
+        if (runningApps.length === 0) return showNotice("Nothing is running to save as a preset");
+        return presets.create();
+      case "a":
+        if (!app) return showNotice("Select a service to add to a preset");
+        return presets.addTo(app);
+      case "d":
+        if (selected?.type === "preset") return presets.delete(selected.name);
+        if (selected?.type === "member") return presets.removeFrom(selected.preset, selected.app);
+        return showNotice("d deletes a preset, or removes a service from an expanded preset");
+      case "R":
+        if (selected?.type !== "preset") return showNotice("Select a preset to rename");
+        return presets.rename(selected.name);
+      case "c":
+        setCombined((c) => !c);
+        return setOffset(0);
+      case "e":
+        setLevel((l) => NEXT_LEVEL[l]);
+        return setOffset(0);
+      case "z": {
+        const showing = !view.sidebar;
+        void setView({ sidebar: showing });
+        return setFocus(showing ? "list" : "logs");
+      }
+      case "v": return setOverlay("view");
+      case "?": return setOverlay("help");
+      case "/": return setFiltering(true);
+      case ".":
+        setShowHidden((s) => !s);
+        return showNotice(showHidden ? "Hidden services are out of the list" : `Showing ${plural(hidden.size, "hidden service")} · H unhides`);
+      case "H": {
+        if (!app) return showNotice("Select a service to hide");
+        const unhide = hidden.has(app.id);
+        void updateConfig((c) => ({ ...c, hidden: unhide ? c.hidden.filter((h) => h !== app.id) : [...c.hidden, app.id] }));
+        return showNotice(unhide ? `Unhid ${shortName(app.id)}` : `Hid ${shortName(app.id)} · . shows hidden services`);
+      }
+    }
+  };
+
+  useInput((input, key) => {
+    if (key.ctrl && input === "c") return stopAndQuit();
+
+    if (overlay === "help") return setOverlay(null);
+    if (overlay === "view") {
+      const entry = viewMenu.find((e) => e.key === input);
+      if (entry) void entry.run();
+      else if (key.escape || input === "v" || input === "q") setOverlay(null);
+      return;
+    }
+
+    if (confirm) {
+      const yes = input === "y" || key.return || input === confirm.yesKey;
+      setConfirm(null);
+      if (yes) confirm.yes();
+      return;
+    }
+
+    if (prompt) {
+      const choices = prompt.choices ?? [];
+      const picking = choices.length > 0 && prompt.text === "";
+      if (key.escape) setPrompt(null);
+      else if (key.return) {
+        const text = picking ? choices[prompt.choice ?? 0]! : prompt.text.trim();
+        if (!text) return;
+        setPrompt(null);
+        prompt.submit(text);
+      } else if (picking && (key.upArrow || key.downArrow || key.leftArrow || key.rightArrow)) {
+        const step = key.upArrow || key.leftArrow ? -1 : 1;
+        setPrompt({ ...prompt, choice: ((prompt.choice ?? 0) + step + choices.length) % choices.length });
+      } else if (key.backspace || key.delete) setPrompt({ ...prompt, text: prompt.text.slice(0, -1) });
+      else if (input && !key.ctrl && !key.meta) setPrompt({ ...prompt, text: prompt.text + input });
+      return;
+    }
+
+    const clearFilter = () => {
+      setFilter("");
+      setFiltering(false);
+      setSelectedKey(null);
+    };
+
+    if (filtering) {
+      if (key.escape) clearFilter();
+      else if (key.upArrow) move(-1);
+      else if (key.downArrow) move(1);
+      else if (key.return) {
+        setFiltering(false);
+        void runner.start(targets);
+      } else if (key.backspace || key.delete) {
+        if (filter === "") setFiltering(false);
+        else setFilter((f) => f.slice(0, -1));
+        setSelectedKey(null);
+      } else if (input && !key.ctrl && !key.meta) {
+        setFilter((f) => f + input);
+        setSelectedKey(null);
+      }
+      return;
+    }
+
+    if (key.escape) return filter ? clearFilter() : undefined;
+    if (key.return) return void runner.start(targets);
+    if (navigate(input, key)) return;
+    command(input);
+  });
+
+  const multiApp = viewIds.size > 1;
+  const subject = combined
+    ? `Combined · ${pinned.size > 0 ? `${pinned.size} pinned` : "all"}`
+    : selected?.type === "preset" ? `★ ${selected.name}` : selected ? selected.app.id : "";
+  const listTitle = view.runningOnly ? "Started by devx" : "Services";
+  const arrangement = `${view.group === "none" ? "" : `by ${view.group} · `}${SORT_NAMES[view.sort]}`;
+  const border = (pane: Pane) => (activeFocus === pane ? "cyan" : "gray");
+
+  return (
+    <Box flexDirection="column" width={columns} height={rows}>
+      <Box height={bodyHeight}>
+        {view.sidebar && (
+          <Box flexDirection="column" width={SIDEBAR_WIDTH} borderStyle="round" borderColor={border("list")} paddingLeft={1}>
+            {filter || filtering ? (
+              <Text wrap="truncate-end">
+                <Text color="cyan">{`/ ${filter}${filtering ? "█" : ""}`}</Text>
+                <Text dimColor>{` · ${plural(selectable.length, "match", "matches")} · esc clear`}</Text>
+              </Text>
+            ) : (
+              <Text wrap="truncate-end">
+                <Text dimColor>{listTitle}</Text>
+                <Text color="gray">{` · ${arrangement}`}</Text>
+              </Text>
+            )}
+            <Box height={listHeight}>
+              <Box flexDirection="column" width={listWidth} overflow="hidden">
+                {sidebarWindow.rows.map((item) => (
+                  <SidebarRow
+                    key={keyOf(item)}
+                    item={item}
+                    active={item === selected}
+                    runner={runner}
+                    logs={logs}
+                    busy={busy}
+                    pinned={pinned}
+                    hidden={hidden}
+                  />
+                ))}
+              </Box>
+              <Scrollbar height={listHeight} total={items.length} start={sidebarWindow.start} />
+            </Box>
+          </Box>
+        )}
+        <Box flexDirection="column" flexGrow={1} borderStyle="round" borderColor={border("logs")} paddingLeft={1}>
+          {overlay === "help" ? (
+            <Help />
+          ) : overlay === "view" ? (
+            <ViewMenu entries={viewMenu} />
+          ) : (
+            <>
+              <Text bold wrap="truncate-end">
+                {subject}
+                {level !== "info" && <Text color={LEVEL_COLOURS[level]!}>{LEVEL_TITLES[level]}</Text>}
+                {offset > 0 && <Text color="yellow">{`  ↑ ${offset} lines back · G or end to follow`}</Text>}
+              </Text>
+              <Box height={logHeight}>
+                <Box flexDirection="column" width={logWidth} overflow="hidden">
+                  {lines.map((line, i) => (
+                    <Text key={i} wrap="truncate-end" {...colourOf(line.level)} dimColor={line.event && line.level === "info"}>
+                      {multiApp && <Text color={colours.get(line.appId) ?? "white"}>{`[${shortName(line.appId).slice(0, 16)}] `}</Text>}
+                      {line.text}
+                    </Text>
+                  ))}
+                </Box>
+                <Scrollbar height={logHeight} total={total} start={Math.max(total - offset - logHeight, 0)} />
+              </Box>
+            </>
+          )}
+        </Box>
+      </Box>
+      <Footer stopping={stopping} confirm={confirm} prompt={prompt} notice={notice} filtering={filtering} combined={combined} />
+    </Box>
+  );
+}
+
+const colourOf = (level: Level) => (LEVEL_COLOURS[level] ? { color: LEVEL_COLOURS[level] } : {});
+
+const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+
+const onOff = (on: boolean) => (on ? "on" : "off");
+
+/** The URL devx saw the app announce, or its known port on localhost. */
+function urlOf(app: App, runner: Runner): string | null {
+  const state = runner.state(app.id);
+  if (state?.status === "ready" && state.url) return state.url;
+  return app.port ? `http://localhost:${app.port}` : null;
+}
+
+function togglePins(pinned: ReadonlySet<string>, apps: App[]): ReadonlySet<string> {
+  const next = new Set(pinned);
+  const allPinned = apps.every((a) => next.has(a.id));
+  for (const app of apps) {
+    if (allPinned) next.delete(app.id);
+    else next.add(app.id);
+  }
+  return next;
+}

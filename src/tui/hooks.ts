@@ -1,0 +1,84 @@
+import { useStdin } from "ink";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { isPortOpen } from "../runner/ports.js";
+import { isActive, type Runner } from "../runner/runner.js";
+import type { App } from "../types.js";
+
+/** SGR mouse report: ESC [ < button ; column ; row, then M for press or m for release. */
+const MOUSE_EVENT = /\x1b\[<(\d+);(\d+);(\d+)([Mm])/g;
+const LEFT_BUTTON = "0";
+const WHEEL_UP = "64";
+const WHEEL_DOWN = "65";
+
+/** Re-reads a value on a timer, so bursts of log output redraw at most every `ms`. */
+export function usePolled<T>(read: () => T, ms: number): T {
+  const [value, setValue] = useState(read);
+  useEffect(() => {
+    const timer = setInterval(() => setValue(read()), ms);
+    return () => clearInterval(timer);
+  }, []);
+  return value;
+}
+
+/** Apps devx isn't running whose port answers anyway, rechecked every few seconds. */
+export function useBusyPorts(apps: App[], runner: Runner): ReadonlySet<string> {
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    let live = true;
+    const check = async () => {
+      const candidates = apps.filter((a) => a.port && !isActive(runner.state(a.id)));
+      const open = await Promise.all(candidates.map((a) => isPortOpen(a.port!)));
+      if (live) setBusy(new Set(candidates.filter((_, i) => open[i]).map((a) => a.id)));
+    };
+    void check();
+    const timer = setInterval(check, 3000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, []);
+  return busy;
+}
+
+export type MouseEvent =
+  | { type: "wheel"; up: boolean; column: number; row: number }
+  | { type: "click"; column: number; row: number };
+
+/**
+ * Ink drops mouse reports before useInput sees them, so this taps stdin directly.
+ * Ink reads stdin through 'readable', so a 'data' listener only observes the chunks Ink pulls.
+ * Columns and rows are 1-based screen cells.
+ */
+export function useMouse(onEvent: (event: MouseEvent) => void): void {
+  const { stdin } = useStdin();
+  const handler = useRef(onEvent);
+  handler.current = onEvent;
+
+  useEffect(() => {
+    const listener = (chunk: Buffer | string) => {
+      for (const [, button, column, row, final] of String(chunk).matchAll(MOUSE_EVENT)) {
+        const position = { column: Number(column), row: Number(row) };
+        if (button === WHEEL_UP || button === WHEEL_DOWN) handler.current({ type: "wheel", up: button === WHEEL_UP, ...position });
+        else if (button === LEFT_BUTTON && final === "M") handler.current({ type: "click", ...position });
+      }
+    };
+    stdin.on("data", listener);
+    return () => {
+      stdin.off("data", listener);
+    };
+  }, [stdin]);
+}
+
+/** A short message for the footer that clears itself after a few seconds. */
+export function useNotice(): [string | null, (message: string) => void] {
+  const [notice, setNotice] = useState<string | null>(null);
+  const timer = useRef<NodeJS.Timeout>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const show = useCallback((message: string) => {
+    clearTimeout(timer.current);
+    setNotice(message);
+    timer.current = setTimeout(() => setNotice(null), 4000);
+  }, []);
+  return [notice, show];
+}

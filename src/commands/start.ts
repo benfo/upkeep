@@ -2,17 +2,25 @@ import { Command } from "commander";
 import pc from "picocolors";
 import { loadProject, type Project } from "../discovery/index.js";
 import { Runner } from "../runner/runner.js";
+import { runTui } from "../tui/index.js";
 import type { App } from "../types.js";
 import { attachLogView } from "../view/log-view.js";
 
 export default new Command("start")
-  .description("Start a preset or a list of app ids")
+  .description("Open the service list, starting a preset or app ids straight away if given")
   .argument("[targets...]", "preset names or app ids (see devx ls)")
   .option("-w, --watch", "use dotnet watch for .NET apps")
-  .action(async (targets: string[], options: { watch?: boolean }) => {
+  .option("-l, --last", "also start what was running when devx last quit")
+  .action(async (requested: string[], options: { watch?: boolean; last?: boolean }) => {
     const project = await loadProject(process.cwd());
+    const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
 
-    if (targets.length === 0) {
+    // Apps from the last session may have been removed since, so those are skipped rather than reported.
+    const known = new Set(project.apps.map((a) => a.id));
+    const restore = options.last || project.config.restoreLastSession;
+    const targets = [...requested, ...(restore ? project.config.lastSession.filter((id) => known.has(id)) : [])];
+
+    if (targets.length === 0 && !interactive) {
       console.error("Name a preset or app ids to start. See devx ls.");
       process.exitCode = 1;
       return;
@@ -25,6 +33,8 @@ export default new Command("start")
     }
 
     const runner = new Runner({ watch: options.watch ?? false });
+    if (interactive) return runTui(project, runner, apps);
+
     attachLogView(runner, apps);
 
     let stops = 0;

@@ -4,7 +4,7 @@ import type { App } from "../types.js";
 
 const COLOURS = [pc.cyan, pc.magenta, pc.yellow, pc.green, pc.blue, pc.red];
 
-/** Prints every app's output in one terminal, each line tagged with the app's name in its own colour. */
+/** Prints every app's output in one stream, each line tagged with the app's name in its own colour. */
 export function attachLogView(runner: Runner, apps: App[]): void {
   const width = Math.min(Math.max(...apps.map((a) => a.name.length)), 24);
   const tags = new Map(
