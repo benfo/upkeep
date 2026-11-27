@@ -9,6 +9,7 @@ import { useBusyPorts, useMouse, useNotice, usePolled } from "./hooks.js";
 import { copyToClipboard, openInEditor, plainText } from "./log-export.js";
 import { fitToHeight, lineAtRow, rowsOf } from "./log-rows.js";
 import { findMatches, matchAtOrBefore, nextMatch, splitOnMatches } from "./log-search.js";
+import { Palette, searchCommands, type PaletteCommand } from "./palette.js";
 import type { Level, LogStore } from "./log-store.js";
 import { appsOf, buildItems, keyOf, shortName, SidebarRow, visibleWindow, type Selectable } from "./sidebar.js";
 import { Footer, Help, Scrollbar, ViewMenu, type Confirm, type Prompt } from "./widgets.js";
@@ -29,7 +30,7 @@ const NEXT_SORT: Record<Sorting, Sorting> = { recent: "used", used: "name", name
 const SORT_NAMES: Record<Sorting, string> = { recent: "recently used", used: "most used", name: "name", status: "status" };
 
 type Pane = "list" | "logs";
-type Overlay = "help" | "view" | null;
+type Overlay = "help" | "view" | "palette" | null;
 
 type Props = { project: Project; runner: Runner; logs: LogStore; quit: () => void };
 
@@ -46,6 +47,8 @@ export function Tui({ project, runner, logs, quit }: Props) {
 
   const [focus, setFocus] = useState<Pane>("list");
   const [overlay, setOverlay] = useState<Overlay>(null);
+  const [paletteQuery, setPaletteQuery] = useState("");
+  const [paletteIndex, setPaletteIndex] = useState(0);
   const [filter, setFilter] = useState("");
   const [filtering, setFiltering] = useState(false);
   /** The selected row by identity, so it stays put when sorting or filtering moves rows around. */
@@ -483,8 +486,80 @@ export function Tui({ project, runner, logs, quit }: Props) {
     }
   };
 
+  /** Everything the palette offers: actions on each service and preset, then the single-key commands by name. */
+  const paletteCommands = (): PaletteCommand[] => {
+    const show = (app: App) => {
+      setFilter("");
+      if (hidden.has(app.id)) setShowHidden(true);
+      setSelectedKey(app.id);
+      setFocus("logs");
+    };
+    const services = project.apps.flatMap((app): PaletteCommand[] => {
+      const name = shortName(app.id);
+      const url = urlOf(app, runner);
+      const showCommand = { label: `Show ${name}`, hint: "select it and focus its logs", run: () => show(app) };
+      if (!isActive(runner.state(app.id))) return [{ label: `Start ${name}`, run: () => void runner.start([app]) }, showCommand];
+      return [
+        { label: `Restart ${name}`, run: () => restart([app]) },
+        { label: `Stop ${name}`, run: () => stop([app]) },
+        ...(url ? [{ label: `Open ${name} in the browser`, hint: url, run: () => void open(url) }] : []),
+        showCommand,
+      ];
+    });
+    const presetCommands = Object.entries(config.presets).flatMap(([name, ids]): PaletteCommand[] => {
+      const apps = ids.flatMap((id) => project.apps.find((a) => a.id === id) ?? []);
+      return [
+        { label: `Start preset ${name}`, hint: plural(apps.length, "service"), run: () => void runner.start(apps) },
+        {
+          label: `Stop preset ${name}`,
+          hint: plural(apps.length, "service"),
+          run: () => setConfirm({ message: `Stop ${plural(apps.length, "service")} in ${name}?`, yes: () => stop(apps) }),
+        },
+      ];
+    });
+    const byKey = (label: string, key: string): PaletteCommand => ({ label, hint: key, run: () => command(key) });
+    const actions: PaletteCommand[] = [
+      byKey(combined ? "Show the selection's logs" : "Show combined logs", "c"),
+      byKey("Cycle the log level", "e"),
+      byKey("Copy the log lines on screen", "Y"),
+      byKey("Open the logs in VS Code", "L"),
+      byKey(view.sidebar ? "Hide the service list" : "Show the service list", "z"),
+      byKey("New preset from everything running", "n"),
+      ...viewMenu.map((e) => ({ label: `View: ${e.label}`, hint: `now ${e.value}`, run: () => void e.run() })),
+      byKey("Show all keys", "?"),
+      byKey("Quit", "q"),
+    ];
+    return [...actions, ...presetCommands, ...services];
+  };
+  const paletteLimit = Math.max(logHeight - 1, 3);
+  const paletteMatches = overlay === "palette" ? searchCommands(paletteCommands(), paletteQuery, paletteLimit) : [];
+
   useInput((input, key) => {
     if (key.ctrl && input === "c") return stopAndQuit();
+
+    if (overlay === "palette") {
+      if (key.escape) setOverlay(null);
+      else if (key.upArrow) setPaletteIndex((i) => Math.max(i - 1, 0));
+      else if (key.downArrow) setPaletteIndex((i) => Math.min(i + 1, paletteMatches.length - 1));
+      else if (key.return) {
+        const chosen = paletteMatches[Math.min(paletteIndex, paletteMatches.length - 1)];
+        setOverlay(null);
+        chosen?.command.run();
+      } else if (key.backspace || key.delete) {
+        setPaletteQuery((q) => q.slice(0, -1));
+        setPaletteIndex(0);
+      } else if (input && !key.ctrl && !key.meta) {
+        setPaletteQuery((q) => q + input);
+        setPaletteIndex(0);
+      }
+      return;
+    }
+    const typing = prompt || confirm || filtering || searchTyping;
+    if (!typing && ((key.ctrl && input === "p") || input === ":")) {
+      setPaletteQuery("");
+      setPaletteIndex(0);
+      return setOverlay("palette");
+    }
 
     if (overlay === "help") return setOverlay(null);
     if (overlay === "view") {
@@ -620,6 +695,8 @@ export function Tui({ project, runner, logs, quit }: Props) {
             <Help />
           ) : overlay === "view" ? (
             <ViewMenu entries={viewMenu} />
+          ) : overlay === "palette" ? (
+            <Palette query={paletteQuery} matches={paletteMatches} index={Math.min(paletteIndex, paletteMatches.length - 1)} />
           ) : (
             <>
               <Text bold wrap="truncate-end">

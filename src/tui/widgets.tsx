@@ -82,12 +82,13 @@ export function Footer(props: {
 
   return (
     <Text dimColor wrap="truncate-end">
-      {`tab focus · enter start · s stop · r restart · o open · c ${props.combined ? "selected" : "combined"} · e level · v view · / filter · ? keys · q quit`}
+      {`: commands · tab focus · enter start · s stop · r restart · o open · c ${props.combined ? "selected" : "combined"} · e level · v view · / filter · ? keys · q quit`}
     </Text>
   );
 }
 
 const KEYS: [string, string][] = [
+  [": · ctrl+p", "command palette: search every service and action by name"],
   ["tab · ←→ · h l · click", "switch focus between the list and the logs"],
   ["↑↓ · j k · click", "move in the list, or move the highlighted log line"],
   ["pgup pgdn · ctrl+u/d", "a page · half a page in the focused pane"],
