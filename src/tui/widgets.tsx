@@ -96,7 +96,7 @@ const KEYS: [string, string][] = [
   ["wheel", "scroll whichever pane is under the pointer"],
   ["enter · double-click", "start the selected service or preset"],
   ["s · r", "stop · restart (asks first for a whole preset)"],
-  ["s on a yellow ●", "stop the process or container holding its port (asks first)"],
+  ["s on a yellow ●", "stop the process or container holding its port (asks first; the log title names it)"],
   ["o", "open the selected service in the browser"],
   ["p", "pin a service; combined logs show only pinned ones"],
   ["space", "expand or collapse a preset"],

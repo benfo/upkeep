@@ -159,7 +159,6 @@ export function SidebarRow({ item, active, runner, logs, busy, pinned, hidden }:
       {statusDot(app, runner, busy)}{pinned.has(app.id) ? <Text color="magenta">◆</Text> : " "}
       <Text dimColor={hidden.has(app.id)}>{item.type === "app" ? item.label : shortName(app.id)}</Text>
       {app.port ? <Text dimColor>{` :${app.port}`}</Text> : ""}
-      {busy.has(app.id) && !isActive(runner.state(app.id)) && <Text color="yellow" dimColor>{` ${holderLabel(busy.get(app.id) ?? null)}`}</Text>}
       {errors > 0 && <Text color="red">{` ${errors} ${errors === 1 ? "error" : "errors"}`}</Text>}
       {hidden.has(app.id) && <Text color="yellow" dimColor> hidden</Text>}
     </Text>

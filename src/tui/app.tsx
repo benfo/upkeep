@@ -739,6 +739,12 @@ export function Tui({ project, runner, logs, quit }: Props) {
   const subject = combined
     ? `Combined · ${pinned.size > 0 ? `${pinned.size} pinned` : "all"}`
     : selected?.type === "preset" ? `★ ${selected.name}` : selected ? selected.app.id : "";
+  /** Who holds the selected service's port, since the list row has no room to say. */
+  const selectedApp = !combined && selected && selected.type !== "preset" ? selected.app : null;
+  const holder = selectedApp && !isActive(runner.state(selectedApp.id)) && busy.has(selectedApp.id) ? busy.get(selectedApp.id) ?? null : undefined;
+  const heldBy = holder === undefined
+    ? null
+    : `  :${selectedApp!.port} held by ${holder ? describeOwner(holder) : "another process"}${holder && stoppable(holder) ? " · s stops it" : ""}`;
   const listTitle = view.runningOnly ? "Started by devx" : "Services";
   const arrangement = `${view.group === "none" ? "" : `by ${view.group} · `}${SORT_NAMES[view.sort]}`;
   const border = (pane: Pane) => (activeFocus === pane ? "cyan" : "gray");
@@ -789,6 +795,7 @@ export function Tui({ project, runner, logs, quit }: Props) {
             <>
               <Text bold wrap="truncate-end">
                 {subject}
+                {heldBy && <Text color="yellow">{heldBy}</Text>}
                 {level !== "info" && <Text color={LEVEL_COLOURS[level]!}>{LEVEL_TITLES[level]}</Text>}
                 {offset > 0 && <Text color="yellow">{`  ↑ ${offset} lines back · G or end to follow`}</Text>}
                 {search && !searchTyping && (
