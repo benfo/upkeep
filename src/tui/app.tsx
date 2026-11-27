@@ -4,6 +4,7 @@ import open from "open";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { saveConfig, type DevxConfig, type Grouping, type Sorting, type ViewSettings } from "../config.js";
 import type { Project } from "../discovery/index.js";
+import { describeOwner, findPortOwners, stopContainer, stopProcess, type PortOwner } from "../runner/port-owner.js";
 import { isActive, type Runner } from "../runner/runner.js";
 import type { App } from "../types.js";
 import { useBusyPorts, useMouse, useNotice, usePolled, useTerminalFocus } from "./hooks.js";
@@ -13,7 +14,7 @@ import { fitToHeight, lineAtRow, rowsOf } from "./log-rows.js";
 import { findMatches, matchAtOrBefore, nextMatch, splitOnMatches } from "./log-search.js";
 import { Palette, searchCommands, type PaletteCommand } from "./palette.js";
 import type { Level, LogStore } from "./log-store.js";
-import { appsOf, buildItems, keyOf, shortName, SidebarRow, visibleWindow, type Selectable } from "./sidebar.js";
+import { appsOf, buildItems, holderLabel, keyOf, shortName, SidebarRow, visibleWindow, type Selectable } from "./sidebar.js";
 import { Footer, Help, Scrollbar, ViewMenu, type Confirm, type Prompt } from "./widgets.js";
 
 const COLOURS = ["cyan", "magenta", "yellow", "green", "blue", "red"] as const;
@@ -41,7 +42,7 @@ type Props = { project: Project; runner: Runner; logs: LogStore; quit: () => voi
 export function Tui({ project, runner, logs, quit }: Props) {
   const { columns, rows } = useWindowSize();
   usePolled(() => logs.version, 100);
-  const busy = useBusyPorts(project.apps, runner);
+  const [busy, recheckBusy] = useBusyPorts(project.apps, runner);
   const [notice, showNotice] = useNotice();
 
   const [config, setConfig] = useState(project.config);
@@ -211,6 +212,15 @@ export function Tui({ project, runner, logs, quit }: Props) {
       showNotice(`${shortName(app.id)} exited with code ${code} · select it and press e for errors`);
       tellDesktop(`${shortName(app.id)} crashed`, `Exited with code ${code}`);
     };
+    const onAlreadyRunning = (app: App) => {
+      const port = app.port!;
+      void findPortOwners([port]).then((owners) => {
+        const owner = owners.get(port);
+        const holder = owner ? describeOwner(owner) : "another process";
+        const hint = owner && (!owner.docker || owner.container) ? " · s stops it" : "";
+        showNotice(`${shortName(app.id)} not started: :${port} is held by ${holder}${hint}`);
+      });
+    };
     const onBlocked = (app: App, reason: string) => {
       showNotice(`${shortName(app.id)} not started: ${reason}`);
       tellDesktop(`${shortName(app.id)} didn't start`, reason);
@@ -219,7 +229,9 @@ export function Tui({ project, runner, logs, quit }: Props) {
     runner.on("ready", onReady);
     runner.on("exited", onExit);
     runner.on("blocked", onBlocked);
+    runner.on("alreadyRunning", onAlreadyRunning);
     return () => {
+      runner.off("alreadyRunning", onAlreadyRunning);
       runner.off("starting", onStart);
       runner.off("ready", onReady);
       runner.off("exited", onExit);
@@ -291,6 +303,27 @@ export function Tui({ project, runner, logs, quit }: Props) {
   const onTargets = (verb: string, action: (apps: App[]) => void) => {
     if (selected?.type !== "preset") return action(targets);
     setConfirm({ message: `${verb} ${plural(targets.length, "service")} in ${selected.name}?`, yes: () => action(targets) });
+  };
+  const stoppable = (owner: PortOwner) => !owner.docker || !!owner.container;
+  /** Asks before stopping whatever holds the app's port, since it's a process devx didn't start. */
+  const freePort = (app: App) => {
+    const owner = busy.get(app.id);
+    const name = shortName(app.id);
+    if (!owner) return showNotice(`Couldn't tell which process holds :${app.port}`);
+    if (owner.docker && !owner.container) {
+      return showNotice(`:${app.port} is forwarded by Docker, but docker ps names no container for it · stop it in Docker Desktop`);
+    }
+    const holder = describeOwner(owner);
+    setConfirm({
+      message: `Stop ${holder}, which holds :${app.port} for ${name}?`,
+      yes: () => {
+        showNotice(`Stopping ${holder}…`);
+        void (owner.container ? stopContainer(owner.container.id) : stopProcess(owner.pid)).then((error) => {
+          showNotice(error ? `Couldn't stop ${holder}: ${error}` : `Stopped ${holder} · enter starts ${name}`);
+          recheckBusy();
+        });
+      },
+    });
   };
   const stop = (apps: App[]) => apps.filter((a) => isActive(runner.state(a.id))).forEach((a) => void runner.stopApp(a));
   const restart = (apps: App[]) => apps.forEach((a) => void runner.stopApp(a).then(() => runner.start([a])));
@@ -425,7 +458,9 @@ export function Tui({ project, runner, logs, quit }: Props) {
       case "q":
         if (runningApps.length === 0) return stopAndQuit();
         return setConfirm({ message: `Stop ${plural(runningApps.length, "running service")} and quit?`, yes: stopAndQuit, yesKey: "q" });
-      case "s": return onTargets("Stop", stop);
+      case "s":
+        if (app && !isActive(runner.state(app.id)) && busy.has(app.id)) return freePort(app);
+        return onTargets("Stop", stop);
       case "r": return onTargets("Restart", restart);
       case "o": {
         if (!app) return showNotice("Select a service to open");
@@ -531,7 +566,13 @@ export function Tui({ project, runner, logs, quit }: Props) {
       const name = shortName(app.id);
       const url = urlOf(app, runner);
       const showCommand = { label: `Show ${name}`, hint: "select it and focus its logs", run: () => show(app) };
-      if (!isActive(runner.state(app.id))) return [{ label: `Start ${name}`, run: () => void runner.start([app]) }, showCommand];
+      if (!isActive(runner.state(app.id))) {
+        const owner = busy.get(app.id);
+        const free = owner && stoppable(owner)
+          ? [{ label: `Stop ${holderLabel(owner)}, holding :${app.port} for ${name}`, hint: "asks first", run: () => freePort(app) }]
+          : [];
+        return [{ label: `Start ${name}`, run: () => void runner.start([app]) }, ...free, showCommand];
+      }
       return [
         { label: `Restart ${name}`, run: () => restart([app]) },
         { label: `Stop ${name}`, run: () => stop([app]) },

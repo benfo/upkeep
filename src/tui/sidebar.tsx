@@ -2,6 +2,7 @@ import { Text } from "ink";
 import type { DevxConfig, Grouping, Sorting } from "../config.js";
 import { isActive, type AppState, type Runner } from "../runner/runner.js";
 import { KIND_LABELS, type App } from "../types.js";
+import type { PortOwner } from "../runner/port-owner.js";
 import type { LogStore } from "./log-store.js";
 
 export type Item =
@@ -131,7 +132,8 @@ type RowProps = {
   active: boolean;
   runner: Runner;
   logs: LogStore;
-  busy: ReadonlySet<string>;
+  /** Apps whose port something else holds, with that process where known. */
+  busy: ReadonlyMap<string, PortOwner | null>;
   pinned: ReadonlySet<string>;
   hidden: ReadonlySet<string>;
 };
@@ -157,13 +159,21 @@ export function SidebarRow({ item, active, runner, logs, busy, pinned, hidden }:
       {statusDot(app, runner, busy)}{pinned.has(app.id) ? <Text color="magenta">◆</Text> : " "}
       <Text dimColor={hidden.has(app.id)}>{item.type === "app" ? item.label : shortName(app.id)}</Text>
       {app.port ? <Text dimColor>{` :${app.port}`}</Text> : ""}
+      {busy.has(app.id) && !isActive(runner.state(app.id)) && <Text color="yellow" dimColor>{` ${holderLabel(busy.get(app.id) ?? null)}`}</Text>}
       {errors > 0 && <Text color="red">{` ${errors} ${errors === 1 ? "error" : "errors"}`}</Text>}
       {hidden.has(app.id) && <Text color="yellow" dimColor> hidden</Text>}
     </Text>
   );
 }
 
-function statusDot(app: App, runner: Runner, busy: ReadonlySet<string>) {
+/** Who holds a busy port, short enough for the list: "dotnet 1234", "container db-1" or "in use". */
+export function holderLabel(owner: PortOwner | null): string {
+  if (!owner) return "in use";
+  if (owner.docker) return owner.container ? `container ${owner.container.name}` : "container";
+  return `${owner.name.replace(/\.exe$/i, "")} ${owner.pid}`;
+}
+
+function statusDot(app: App, runner: Runner, busy: ReadonlyMap<string, PortOwner | null>) {
   const state = runner.state(app.id);
   if (state?.status === "ready") return <Text color="green">●</Text>;
   if (state?.status === "starting") return <Text color="green">◌</Text>;

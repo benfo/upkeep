@@ -1,5 +1,6 @@
 import { useStdin } from "ink";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { findPortOwners, type PortOwner } from "../runner/port-owner.js";
 import { isPortOpen } from "../runner/ports.js";
 import { isActive, type Runner } from "../runner/runner.js";
 import type { App } from "../types.js";
@@ -20,24 +21,31 @@ export function usePolled<T>(read: () => T, ms: number): T {
   return value;
 }
 
-/** Apps devx isn't running whose port answers anyway, rechecked every few seconds. */
-export function useBusyPorts(apps: App[], runner: Runner): ReadonlySet<string> {
-  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+/**
+ * Apps devx isn't running whose port answers anyway, with the process holding it where the OS can say.
+ * Rechecked every few seconds, or straight away through `recheck`, such as after stopping that process.
+ */
+export function useBusyPorts(apps: App[], runner: Runner): [ReadonlyMap<string, PortOwner | null>, () => void] {
+  const [busy, setBusy] = useState<ReadonlyMap<string, PortOwner | null>>(new Map());
+  const check = useRef<() => Promise<void>>(async () => undefined);
+
   useEffect(() => {
     let live = true;
-    const check = async () => {
+    check.current = async () => {
       const candidates = apps.filter((a) => a.port && !isActive(runner.state(a.id)));
       const open = await Promise.all(candidates.map((a) => isPortOpen(a.port!)));
-      if (live) setBusy(new Set(candidates.filter((_, i) => open[i]).map((a) => a.id)));
+      const taken = candidates.filter((_, i) => open[i]);
+      const owners = await findPortOwners([...new Set(taken.map((a) => a.port!))]);
+      if (live) setBusy(new Map(taken.map((a) => [a.id, owners.get(a.port!) ?? null])));
     };
-    void check();
-    const timer = setInterval(check, 3000);
+    void check.current();
+    const timer = setInterval(() => void check.current(), 3000);
     return () => {
       live = false;
       clearInterval(timer);
     };
   }, []);
-  return busy;
+  return [busy, useCallback(() => void check.current(), [])];
 }
 
 export type MouseEvent =
