@@ -214,8 +214,8 @@ export function Tui({ project, runner, logs, quit }: Props) {
     };
     const onExit = (app: App, code: number | null) => {
       // A restart is about to be announced, and a desktop toast per crash would pile up.
-      if (code === 0 || app.restart) return;
-      showNotice(`${shortName(app.id)} exited with code ${code} · select it and press e for errors`);
+      if (code === 0 || runner.restarts(app)) return;
+      showNotice(`${shortName(app.id)} exited with code ${code} · e for errors · A auto-restarts it after crashes`);
       tellDesktop(`${shortName(app.id)} crashed`, `Exited with code ${code}`);
     };
     const onAlreadyRunning = (app: App) => {
@@ -340,6 +340,22 @@ export function Tui({ project, runner, logs, quit }: Props) {
         });
       },
     });
+  };
+  /** Flips auto-restart for the app now and saves it in .devx.json overrides, so it lasts. */
+  const toggleRestart = (app: App) => {
+    const on = !runner.restarts(app);
+    runner.setRestart(app, on);
+    void updateConfig((c) => {
+      const { restart: _, ...rest } = c.overrides[app.id] ?? {};
+      const override = on ? { ...rest, restart: true } : rest;
+      const overrides = { ...c.overrides };
+      if (Object.keys(override).length > 0) overrides[app.id] = override;
+      else delete overrides[app.id];
+      return { ...c, overrides };
+    });
+    showNotice(on
+      ? `Auto-restart on for ${shortName(app.id)} · after a crash it starts again, waiting longer each time · A turns it off`
+      : `Auto-restart off for ${shortName(app.id)}`);
   };
   const stop = (apps: App[]) =>
     apps.filter((a) => isActive(runner.state(a.id)) || runner.restartPending(a.id)).forEach((a) => void runner.stopApp(a));
@@ -569,6 +585,10 @@ export function Tui({ project, runner, logs, quit }: Props) {
       case ".":
         setShowHidden((s) => !s);
         return showNotice(showHidden ? "Hidden services are out of the list" : `Showing ${plural(hidden.size, "hidden service")} · H unhides`);
+      case "A": {
+        if (!app) return showNotice("Select a service to turn auto-restart on or off");
+        return toggleRestart(app);
+      }
       case "H": {
         if (!app) return showNotice("Select a service to hide");
         const unhide = hidden.has(app.id);
@@ -590,18 +610,24 @@ export function Tui({ project, runner, logs, quit }: Props) {
       const name = shortName(app.id);
       const url = urlOf(app, runner);
       const showCommand = { label: `Show ${name}`, hint: "select it and focus its logs", run: () => show(app) };
+      const restartCommand = {
+        label: `${runner.restarts(app) ? "Turn off" : "Turn on"} auto-restart for ${name}`,
+        hint: "A",
+        run: () => toggleRestart(app),
+      };
       if (!isActive(runner.state(app.id))) {
         const owner = busy.get(app.id);
         const free = owner && stoppable(owner)
           ? [{ label: `Stop ${holderLabel(owner)}, holding :${app.port} for ${name}`, hint: "asks first", run: () => freePort(app) }]
           : [];
-        return [{ label: `Start ${name}`, run: () => void runner.start([app]) }, ...free, showCommand];
+        return [{ label: `Start ${name}`, run: () => void runner.start([app]) }, ...free, showCommand, restartCommand];
       }
       return [
         { label: `Restart ${name}`, run: () => restart([app]) },
         { label: `Stop ${name}`, run: () => stop([app]) },
         ...(url ? [{ label: `Open ${name} in the browser`, hint: url, run: () => void open(url) }] : []),
         showCommand,
+        restartCommand,
       ];
     });
     const presetCommands = Object.entries(config.presets).flatMap(([name, ids]): PaletteCommand[] => {
@@ -812,6 +838,7 @@ export function Tui({ project, runner, logs, quit }: Props) {
               <Text bold wrap="truncate-end">
                 {subject}
                 {pid !== null && servingPort !== null && <Text dimColor>{`  pid ${pid}`}</Text>}
+                {selectedApp && runner.restarts(selectedApp) && <Text dimColor>{"  ↻ auto-restart"}</Text>}
                 {heldBy && <Text color="yellow">{heldBy}</Text>}
                 {level !== "info" && <Text color={LEVEL_COLOURS[level]!}>{LEVEL_TITLES[level]}</Text>}
                 {offset > 0 && <Text color="yellow">{`  ↑ ${offset} lines back · G or end to follow`}</Text>}

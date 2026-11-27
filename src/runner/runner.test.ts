@@ -128,6 +128,21 @@ describe("Runner", () => {
       assert.equal(restarts, 0);
     });
 
+    it("can be turned on for an app that isn't set to restart, and off again", async () => {
+      const runner = new Runner({ watch: false, restart: { ...quick, firstDelayMs: 60_000 } });
+      const crash = script("crash", "process.exit(1)");
+      runner.setRestart(crash, true);
+
+      const restarting = once(runner, "restarting");
+      await runner.start([crash]);
+      await restarting;
+      assert.equal(runner.restartPending(crash.id), true);
+
+      runner.setRestart(crash, false);
+      assert.equal(runner.restarts(crash), false);
+      assert.equal(runner.restartPending(crash.id), false);
+    });
+
     it("cancels a waiting restart when the app is stopped", async () => {
       const runner = new Runner({ watch: false, restart: { ...quick, firstDelayMs: 60_000 } });
       const crash = script("crash", "process.exit(1)", { restart: true });

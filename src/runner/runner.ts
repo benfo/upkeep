@@ -88,6 +88,8 @@ export class Runner extends EventEmitter<RunnerEvents> {
   private readonly crashes = new Map<string, number>();
   private readonly restartTimers = new Map<string, NodeJS.Timeout>();
   private readonly restartPolicy: RestartPolicy;
+  /** Auto-restart turned on or off this session, overriding the app's own setting from .devx.json. */
+  private readonly restartChoices = new Map<string, boolean>();
   /** Ports apps announced in their output, kept across restarts so the list can show them while they start. */
   private readonly announcedPorts = new Map<string, number>();
   private stopping = false;
@@ -100,6 +102,20 @@ export class Runner extends EventEmitter<RunnerEvents> {
   /** The app's known port, or the one it last announced in its output, as Node dev servers do. */
   portOf(app: App): number | null {
     return app.port ?? this.announcedPorts.get(app.id) ?? null;
+  }
+
+  /** Whether the app starts again after a crash. */
+  restarts(app: App): boolean {
+    return this.restartChoices.get(app.id) ?? app.restart ?? false;
+  }
+
+  /** Turns auto-restart on or off; turning it off also cancels a restart that's waiting. */
+  setRestart(app: App, on: boolean): void {
+    this.restartChoices.set(app.id, on);
+    if (!on) {
+      this.cancelRestart(app.id);
+      this.crashes.delete(app.id);
+    }
   }
 
   /** Whether a crashed app is waiting to be started again. */
@@ -326,7 +342,7 @@ export class Runner extends EventEmitter<RunnerEvents> {
   private exited(app: App, code: number | null, ranMs?: number): void {
     this.states.set(app.id, { status: "exited", code });
     this.emit("exited", app, code);
-    if (app.restart && code !== 0 && !this.stopping) this.scheduleRestart(app, ranMs ?? 0);
+    if (this.restarts(app) && code !== 0 && !this.stopping) this.scheduleRestart(app, ranMs ?? 0);
   }
 
   private scheduleRestart(app: App, ranMs: number): void {
