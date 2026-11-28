@@ -114,8 +114,10 @@ type Model struct {
 	listener struct{ port, pid int }
 	// terminalFocused decides whether to send desktop notifications.
 	terminalFocused bool
-	startedAt       map[string]time.Time
-	drag            drag
+	// focusReported is set once the terminal has sent a focus report, after which its reports are trusted.
+	focusReported bool
+	startedAt     map[string]time.Time
+	drag          drag
 	// spinner turns beside starting services while any are starting.
 	spinner   spinner.Model
 	spinning  bool
@@ -235,9 +237,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case spinner.TickMsg:
 		m.spin(msg)
 	case tea.FocusMsg:
-		m.terminalFocused = true
+		m.terminalFocused, m.focusReported = true, true
 	case tea.BlurMsg:
-		m.terminalFocused = false
+		m.terminalFocused, m.focusReported = false, true
 	case runnerMsg:
 		m.handleEvent(msg.event)
 	case logsChangedMsg:
@@ -383,7 +385,8 @@ func (m *Model) handleEvent(event runner.Event) {
 // tellDesktop notifies only when you're looking elsewhere; on screen the notice and dots say it already.
 func (m *Model) tellDesktop(title, message string) {
 	focused := m.terminalFocused
-	if asked, known := desktop.TerminalFocused(); known {
+	// Until the terminal has sent a focus report, as some never do, ask the OS where the user is looking.
+	if asked, known := desktop.TerminalFocused(); known && !m.focusReported {
 		focused = asked
 	}
 	if !focused && m.config.View.Notify {
