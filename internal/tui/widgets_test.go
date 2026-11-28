@@ -12,7 +12,7 @@ import (
 func TestHelpFitsAn80x24TerminalWithItsClosingHint(t *testing.T) {
 	// The footer takes one row and the help pane's border two; border and padding take 3 of the 80 columns.
 	const rows, columns = 24 - 1 - 2, 80 - 3
-	lines := helpLines()
+	lines := helpLines(newTheme(true))
 	if len(lines) > rows {
 		t.Fatalf("%d rows", len(lines))
 	}
@@ -79,7 +79,7 @@ func TestSearchCommandsMarksTheMatchedCharacters(t *testing.T) {
 }
 
 func TestLineRenderCutsWithAnEllipsisAndPads(t *testing.T) {
-	l := line{unstyled("hello "), styled("world", bold)}
+	l := line{unstyled("hello "), styled("world", newTheme(true).bold)}
 	if got := ansi.Strip(l.render(8, plain)); got != "hello w…" {
 		t.Fatalf("got %q", got)
 	}

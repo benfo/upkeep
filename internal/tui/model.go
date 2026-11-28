@@ -3,7 +3,6 @@ package tui
 
 import (
 	"fmt"
-	"image/color"
 	"os"
 	"path/filepath"
 	"strings"
@@ -86,7 +85,9 @@ type Model struct {
 	logs    *logs.Store
 	saver   *config.Saver
 	config  config.Config
-	colours map[string]color.Color
+	theme   theme
+	// tagIndex gives each service its colour in combined logs.
+	tagIndex map[string]int
 
 	width, height int
 	focus         pane
@@ -170,9 +171,9 @@ func Run(project *discovery.Project, r *runner.Runner, initial []apps.App) int {
 }
 
 func newModel(project *discovery.Project, r *runner.Runner, store *logs.Store) *Model {
-	colours := map[string]color.Color{}
+	tagIndex := map[string]int{}
 	for i, app := range project.Apps {
-		colours[app.ID] = tagStyle[i%len(tagStyle)]
+		tagIndex[app.ID] = i
 	}
 	return &Model{
 		project:         project,
@@ -180,7 +181,8 @@ func newModel(project *discovery.Project, r *runner.Runner, store *logs.Store) *
 		logs:            store,
 		saver:           config.NewSaver(project.Root),
 		config:          project.Config.Clone(),
-		colours:         colours,
+		theme:           newTheme(true),
+		tagIndex:        tagIndex,
 		list:            listState{expanded: map[string]bool{}},
 		log:             logState{pinned: map[string]bool{}, anchor: -1, jumpTarget: -1},
 		busy:            map[string]*ports.Owner{},
@@ -190,7 +192,8 @@ func newModel(project *discovery.Project, r *runner.Runner, store *logs.Store) *
 }
 
 func (m *Model) Init() tea.Cmd {
-	return tea.Batch(redraw(), m.checkBusy(true), tea.Tick(recheckEvery, func(time.Time) tea.Msg { return listenerTickMsg{} }))
+	// The answer picks the theme: the deeper colours suit a light background.
+	return tea.Batch(tea.RequestBackgroundColor, redraw(), m.checkBusy(true), tea.Tick(recheckEvery, func(time.Time) tea.Msg { return listenerTickMsg{} }))
 }
 
 func redraw() tea.Cmd { return tea.Tick(redrawEvery, func(time.Time) tea.Msg { return redrawMsg{} }) }
@@ -207,6 +210,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.handleWheel(msg.Mouse())
 	case tea.MouseClickMsg:
 		m.handleClick(msg.Mouse())
+	case tea.BackgroundColorMsg:
+		m.theme = newTheme(msg.IsDark())
 	case tea.FocusMsg:
 		m.terminalFocused = true
 	case tea.BlurMsg:

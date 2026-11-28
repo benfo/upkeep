@@ -58,7 +58,7 @@ func helpWidths() (section, key int) {
 	return section + 2, key + 2
 }
 
-func helpLines() []line {
+func helpLines(th theme) []line {
 	sectionWidth, keyWidth := helpWidths()
 	var lines []line
 	for _, h := range Help {
@@ -67,23 +67,23 @@ func helpLines() []line {
 			if i == 0 {
 				section = h.Section
 			}
-			lines = append(lines, line{styled(padRight(section, sectionWidth), bold), styled(padRight(k[0], keyWidth), fg(cyan)), unstyled(k[1])})
+			lines = append(lines, line{styled(padRight(section, sectionWidth), th.bold), styled(padRight(k[0], keyWidth), th.accent), unstyled(k[1])})
 		}
 	}
-	return append(lines, line{styled("any key closes this", dim)})
+	return append(lines, line{styled("any key closes this", th.dim)})
 }
 
 // menuLines draws a titled list of one-key choices, with each choice's current state beside it.
-func menuLines(title string, entries []MenuEntry, closeHint string) []line {
+func menuLines(th theme, title string, entries []MenuEntry, closeHint string) []line {
 	width := 0
 	for _, e := range entries {
 		width = max(width, len([]rune(e.Label)))
 	}
-	lines := []line{{styled(title, bold)}}
+	lines := []line{{styled(title, th.bold)}}
 	for _, e := range entries {
-		lines = append(lines, line{styled(" "+e.Key+"  ", fg(cyan)), unstyled(padRight(e.Label, width) + "  "), styled(e.Value, fg(green))})
+		lines = append(lines, line{styled(" "+e.Key+"  ", th.accent), unstyled(padRight(e.Label, width) + "  "), styled(e.Value, th.ok)})
 	}
-	return append(lines, nil, line{styled(closeHint, dim)})
+	return append(lines, nil, line{styled(closeHint, th.dim)})
 }
 
 // confirm asks a yes/no question in the footer. yesKey is accepted alongside y/enter, so pressing q twice quits.
@@ -122,52 +122,52 @@ type footerState struct {
 	searchMatches int
 }
 
-func footerLine(f footerState) line {
+func footerLine(th theme, f footerState) line {
 	switch {
 	case f.stopping:
-		return line{styled("Stopping everything devx started… (Ctrl+C again to force)", dim)}
+		return line{styled("Stopping everything devx started… (Ctrl+C again to force)", th.dim)}
 	case f.confirm != nil:
-		return line{styled(f.confirm.message+" y/enter yes · any other key cancels", fg(yellow))}
+		return line{styled(f.confirm.message+" y/enter yes · any other key cancels", th.warn)}
 	case f.prompt != nil:
-		return promptLine(f.prompt)
+		return promptLine(th, f.prompt)
 	case f.searchTyping:
 		hint := " · enter find · esc cancel"
 		if f.searching != "" {
 			hint = fmt.Sprintf(" · %s · enter find · esc cancel", textfmt.Plural(f.searchMatches, "match", "matches"))
 		}
-		return line{styled("/"+f.searching+"█", fg(cyan)), styled(hint, dim)}
+		return line{styled("/"+f.searching+"█", th.accent), styled(hint, th.dim)}
 	case f.selecting >= 0:
 		return line{
-			styled(" VISUAL ", plain.Foreground(black).Background(cyan)),
-			styled(fmt.Sprintf(" %s · ↑↓ j k pgup pgdn extend · y copy · esc cancel", textfmt.Plural(f.selecting, "line")), dim),
+			styled(" VISUAL ", th.badge),
+			styled(fmt.Sprintf(" %s · ↑↓ j k pgup pgdn extend · y copy · esc cancel", textfmt.Plural(f.selecting, "line")), th.dim),
 		}
 	case f.notice != "":
-		return line{styled(f.notice, fg(green))}
+		return line{styled(f.notice, th.ok)}
 	case f.filtering:
-		return line{styled("type to filter · ↑↓ move · enter start · esc clear", dim)}
+		return line{styled("type to filter · ↑↓ move · enter start · esc clear", th.dim)}
 	default:
-		return line{styled(Footer, dim)}
+		return line{styled(Footer, th.dim)}
 	}
 }
 
-func promptLine(p *prompt) line {
-	l := line{styled(p.label+p.text+"█", fg(cyan))}
+func promptLine(th theme, p *prompt) line {
+	l := line{styled(p.label+p.text+"█", th.accent)}
 	if p.picking() {
 		for i, c := range p.choices {
 			style := plain
 			if i == p.choice {
-				style = inverse
+				style = th.inverse
 			}
 			l = append(l, styled(" "+c+" ", style))
 		}
-		return append(l, styled(" · ↑↓ pick · enter ok · or type a new name · esc cancel", dim))
+		return append(l, styled(" · ↑↓ pick · enter ok · or type a new name · esc cancel", th.dim))
 	}
 	if p.hint != nil {
 		if hint := p.hint(strings.TrimSpace(p.text)); hint != "" {
-			l = append(l, styled(" "+hint, fg(yellow)))
+			l = append(l, styled(" "+hint, th.warn))
 		}
 	}
-	return append(l, styled(" · enter ok · esc cancel", dim))
+	return append(l, styled(" · enter ok · esc cancel", th.dim))
 }
 
 func padRight(text string, width int) string {

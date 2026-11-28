@@ -17,9 +17,7 @@ import (
 )
 
 var (
-	levelColours = map[logs.Level]color.Color{logs.Warn: yellow, logs.Error: red}
-	levelTitles  = map[logs.Level]string{logs.Warn: " · warnings and errors", logs.Error: " · errors only"}
-	matchStyle   = plain.Foreground(black).Background(yellow)
+	levelTitles = map[logs.Level]string{logs.Warn: " · warnings and errors", logs.Error: " · errors only"}
 )
 
 // View draws the screen and declares how the terminal should behave around it.
@@ -47,23 +45,24 @@ func (m *Model) render() string {
 	right := box(logsWidth, f.bodyHeight, m.borderColour(f, logsPane), m.logsContent(f, logsWidth-3))
 
 	rows := besideEachOther(left, right)
-	rows = append(rows, footerLine(m.footerState(f)).render(columns, plain))
+	rows = append(rows, footerLine(m.theme, m.footerState(f)).render(columns, plain))
 	return strings.Join(rows, "\n")
 }
 
 func (m *Model) borderColour(f frame, p pane) color.Color {
 	if f.focus == p {
-		return cyan
+		return m.theme.focusBorder
 	}
-	return gray
+	return m.theme.border
 }
 
 func (m *Model) sidebarContent(f frame) []string {
+	th := m.theme
 	width := f.sidebarWidth - 3
 	var title line
 	if m.list.filter != "" || m.list.filtering {
 		cursor := map[bool]string{true: "█", false: ""}[m.list.filtering]
-		title = line{styled("/ "+m.list.filter+cursor, fg(cyan)), styled(" · "+textfmt.Plural(len(f.selectable), "match", "matches")+" · esc clear", dim)}
+		title = line{styled("/ "+m.list.filter+cursor, th.accent), styled(" · "+textfmt.Plural(len(f.selectable), "match", "matches")+" · esc clear", th.dim)}
 	} else {
 		view := m.config.View
 		heading := map[bool]string{true: "Started by devx", false: "Services"}[view.RunningOnly]
@@ -71,11 +70,11 @@ func (m *Model) sidebarContent(f frame) []string {
 		if view.Group != "none" {
 			arrangement = "by " + string(view.Group) + " · " + arrangement
 		}
-		title = line{styled(heading, dim), styled(" · "+arrangement, fg(gray))}
+		title = line{styled(heading, th.dim), styled(" · "+arrangement, th.muted)}
 	}
 
 	content := []string{title.render(width, plain)}
-	bar := scrollbar(f.listHeight, len(f.items), f.windowStart)
+	bar := scrollbar(m.theme, f.listHeight, len(f.items), f.windowStart)
 	for i := range f.listHeight {
 		row := blank(f.listWidth)
 		if i < len(f.windowRows) {
@@ -83,7 +82,7 @@ func (m *Model) sidebarContent(f frame) []string {
 			active := f.selected != nil && item.Key() == f.selected.Key()
 			base := plain
 			if active {
-				base = inverse
+				base = th.inverse
 			}
 			row = m.sidebarRow(item, active).render(f.listWidth, base)
 		}
@@ -93,12 +92,13 @@ func (m *Model) sidebarContent(f frame) []string {
 }
 
 func (m *Model) sidebarRow(item *Item, active bool) line {
+	th := m.theme
 	if item.Type == HeaderItem {
-		return line{styled(item.Label, bold.Foreground(gray))}
+		return line{styled(item.Label, th.heading)}
 	}
 	pointer := unstyled(" ")
 	if active {
-		pointer = styled("›", fg(cyan))
+		pointer = styled("›", th.accent)
 	}
 	if item.Type == PresetItem {
 		up := 0
@@ -108,20 +108,20 @@ func (m *Model) sidebarRow(item *Item, active bool) line {
 			}
 		}
 		marker := map[bool]string{true: "▾", false: "★"}[item.Expanded]
-		return line{pointer, unstyled(" "), styled(marker, fg(green)), unstyled(" " + item.Preset + " "), styled(fmt.Sprintf("%d/%d", up, len(item.Apps)), dim)}
+		return line{pointer, unstyled(" "), styled(marker, th.ok), unstyled(" " + item.Preset + " "), styled(fmt.Sprintf("%d/%d", up, len(item.Apps)), th.dim)}
 	}
 
 	app := item.App
 	hidden := m.config.IsHidden(app.ID)
 	l := line{pointer}
 	if item.Type == MemberItem {
-		l = append(l, styled("  └", dim))
+		l = append(l, styled("  └", th.dim))
 	} else {
 		l = append(l, unstyled(" "))
 	}
 	l = append(l, m.statusDot(app))
 	if m.log.pinned[app.ID] {
-		l = append(l, styled("◆", fg(magenta)))
+		l = append(l, styled("◆", th.pin))
 	} else {
 		l = append(l, unstyled(" "))
 	}
@@ -129,57 +129,59 @@ func (m *Model) sidebarRow(item *Item, active bool) line {
 	if item.Type == MemberItem {
 		label = app.Short()
 	}
-	l = append(l, styled(label, map[bool]lipgloss.Style{true: dim, false: plain}[hidden]))
+	l = append(l, styled(label, map[bool]lipgloss.Style{true: th.dim, false: plain}[hidden]))
 	if port := m.runner.PortOf(app); port != 0 {
-		l = append(l, styled(fmt.Sprintf(" :%d", port), dim))
+		l = append(l, styled(fmt.Sprintf(" :%d", port), th.dim))
 	}
 	if errors := m.logs.ErrorCount(app.ID); errors > 0 {
-		l = append(l, styled(" "+textfmt.Plural(errors, "error"), fg(red)))
+		l = append(l, styled(" "+textfmt.Plural(errors, "error"), th.bad))
 	}
 	if m.runner.Restarts(app) {
-		l = append(l, styled(" ↻", dim))
+		l = append(l, styled(" ↻", th.dim))
 	}
 	if m.runner.Watches(app) {
-		l = append(l, styled(" ◉", dim))
+		l = append(l, styled(" ◉", th.dim))
 	}
 	if hidden {
-		l = append(l, styled(" hidden", fg(yellow).Faint(true)))
+		l = append(l, styled(" hidden", th.warn.Faint(true)))
 	}
 	return l
 }
 
 func (m *Model) statusDot(app apps.App) span {
+	th := m.theme
 	state, known := m.runner.State(app.ID)
 	_, busy := m.busy[app.ID]
 	switch {
 	case known && state.Status == runner.StatusReady:
-		return styled("●", fg(green))
+		return styled("●", th.ok)
 	case known && state.Status == runner.StatusStarting:
-		return styled("◌", fg(green))
+		return styled("◌", th.ok)
 	case m.runner.RestartPending(app.ID):
-		return styled("↻", fg(yellow))
+		return styled("↻", th.warn)
 	case known && state.Status == runner.StatusExited:
-		return styled("●", fg(red))
+		return styled("●", th.bad)
 	case known && state.Status == runner.StatusBlocked:
-		return styled("⊘", fg(red))
+		return styled("⊘", th.bad)
 	case busy:
-		return styled("●", fg(yellow))
+		return styled("●", th.warn)
 	case known && state.Status == runner.StatusStopped:
-		return styled("○", dim)
+		return styled("○", th.dim)
 	default:
 		return unstyled(" ")
 	}
 }
 
 func (m *Model) logsContent(f frame, width int) []string {
+	th := m.theme
 	var lines []line
 	switch m.overlay {
 	case helpOverlay:
-		lines = helpLines()
+		lines = helpLines(th)
 	case viewOverlay:
-		lines = menuLines("View", m.viewMenu(), "esc or v closes this")
+		lines = menuLines(th, "View", m.viewMenu(), "esc or v closes this")
 	case menuOverlay:
-		lines = menuLines(m.menuTitle(f), m.selectionMenu(f), "a key runs it · esc or m closes this")
+		lines = menuLines(th, m.menuTitle(f), m.selectionMenu(f), "a key runs it · esc or m closes this")
 	case paletteOverlay:
 		lines = m.paletteLines(f)
 	default:
@@ -204,69 +206,71 @@ func (m *Model) menuTitle(f frame) string {
 }
 
 func (m *Model) paletteLines(f frame) []line {
+	th := m.theme
 	matches := m.paletteMatches(f)
-	lines := []line{{styled(": "+m.palette.query+"█", fg(cyan)), styled("  type to search services and actions · ↑↓ pick · enter run · esc close", dim)}}
+	lines := []line{{styled(": "+m.palette.query+"█", th.accent), styled("  type to search services and actions · ↑↓ pick · enter run · esc close", th.dim)}}
 	if len(matches) == 0 {
-		return append(lines, nil, line{styled("Nothing matches", dim)})
+		return append(lines, nil, line{styled("Nothing matches", th.dim)})
 	}
 	chosen := min(m.palette.index, len(matches)-1)
 	for i, match := range matches {
 		l := line{unstyled("  ")}
 		if i == chosen {
-			l = line{styled("› ", fg(cyan))}
+			l = line{styled("› ", th.accent)}
 		}
 		for _, part := range match.Parts {
 			if part.Match {
-				l = append(l, styled(part.Text, bold.Foreground(yellow)))
+				l = append(l, styled(part.Text, th.warn.Bold(true)))
 			} else {
 				l = append(l, unstyled(part.Text))
 			}
 		}
 		if match.Command.Hint != "" {
-			l = append(l, styled("  "+match.Command.Hint, dim))
+			l = append(l, styled("  "+match.Command.Hint, th.dim))
 		}
 		lines = append(lines, highlightWhen(l, i == chosen))
 	}
 	return lines
 }
 
-// highlightWhen lays inverse under every span of the line.
+// highlightWhen draws the line in reverse video.
 func highlightWhen(l line, on bool) line {
 	if !on {
 		return l
 	}
 	for i := range l {
-		l[i].style = l[i].style.Inherit(inverse)
+		l[i].style = l[i].style.Reverse(true)
 	}
 	return l
 }
 
 func (m *Model) logTitle(f frame) line {
-	title := line{styled(m.subject(), bold)}
+	th := m.theme
+	title := line{styled(m.subject(), th.bold)}
 	service := m.selectedService(f)
 	if m.listener.pid != 0 && m.listener.port != 0 && m.listener.port == m.servingPort(f) {
-		title = append(title, styled(fmt.Sprintf("  pid %d", m.listener.pid), dim))
+		title = append(title, styled(fmt.Sprintf("  pid %d", m.listener.pid), th.dim))
 	}
 	if service != nil && m.runner.Restarts(*service) {
-		title = append(title, styled("  ↻ auto-restart", dim))
+		title = append(title, styled("  ↻ auto-restart", th.dim))
 	}
 	if service != nil && m.runner.Watches(*service) {
-		title = append(title, styled("  ◉ dotnet watch", dim))
+		title = append(title, styled("  ◉ dotnet watch", th.dim))
 	}
 	if held := m.heldBy(service); held != "" {
-		title = append(title, styled(held, fg(yellow)))
+		title = append(title, styled(held, th.warn))
 	}
 	if m.log.level != logs.Info {
-		title = append(title, styled(levelTitles[m.log.level], fg(levelColours[m.log.level])))
+		title = append(title, styled(levelTitles[m.log.level], th.level(m.log.level)))
 	}
 	if m.log.offset > 0 {
-		title = append(title, styled(fmt.Sprintf("  ↑ %d lines back · G or end to follow", m.log.offset), fg(yellow)))
+		title = append(title, styled(fmt.Sprintf("  ↑ %d lines back · G or end to follow", m.log.offset), th.warn))
 	}
 	if m.log.search != "" && !m.log.searchTyping {
-		title = append(title, styled(m.searchStatus(f), fg(cyan)))
+		title = append(title, styled(m.searchStatus(f), th.accent))
 	}
 	for i := range title {
-		title[i].style = title[i].style.Inherit(bold)
+		title[i].style = title[i].style.Inherit(th.bold)
 	}
 	return title
 }
@@ -324,7 +328,7 @@ func (m *Model) logLines(f frame, width int) []string {
 	for i, l := range f.lines {
 		body = append(body, m.logRows(f, l, f.focus == logsPane && f.highlighted(i))...)
 	}
-	bar := scrollbar(f.logHeight, f.total, max(f.total-m.log.offset-len(f.lines), 0))
+	bar := scrollbar(m.theme, f.logHeight, f.total, max(f.total-m.log.offset-len(f.lines), 0))
 	for i := range f.logHeight {
 		row := blank(f.logWidth)
 		if i < len(body) {
@@ -337,10 +341,8 @@ func (m *Model) logLines(f frame, width int) []string {
 
 // logRows draws one log line: one row cut to fit, or several when wrapping.
 func (m *Model) logRows(f frame, l logs.Line, highlighted bool) []string {
-	base := plain
-	if colour, ok := levelColours[l.Level]; ok {
-		base = fg(colour)
-	}
+	th := m.theme
+	base := th.level(l.Level)
 	if l.Event && l.Level == logs.Info {
 		base = base.Faint(true)
 	}
@@ -350,13 +352,13 @@ func (m *Model) logRows(f frame, l logs.Line, highlighted bool) []string {
 
 	var spans line
 	if f.multiApp {
-		spans = append(spans, styled(f.tagOf(l.AppID), fg(m.colourOf(l.AppID))))
+		spans = append(spans, styled(f.tagOf(l.AppID), plain.Foreground(m.colourOf(l.AppID))))
 	}
 	switch {
 	case m.log.search != "":
 		for _, part := range logs.SplitOnMatches(l.Text, m.log.search) {
 			if part.Match {
-				spans = append(spans, styled(part.Text, matchStyle))
+				spans = append(spans, styled(part.Text, th.match))
 			} else {
 				spans = append(spans, unstyled(part.Text))
 			}
@@ -386,10 +388,10 @@ func (m *Model) logRows(f frame, l logs.Line, highlighted bool) []string {
 }
 
 func (m *Model) colourOf(appID string) color.Color {
-	if colour, ok := m.colours[appID]; ok {
-		return colour
+	if i, ok := m.tagIndex[appID]; ok {
+		return m.theme.tags[i%len(m.theme.tags)]
 	}
-	return lipgloss.Color("7")
+	return m.theme.border
 }
 
 func (m *Model) footerState(f frame) footerState {

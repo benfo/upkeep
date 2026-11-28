@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"image/color"
 	"slices"
 	"strings"
 	"testing"
@@ -232,5 +233,16 @@ func TestAltGrCharactersCanBeTyped(t *testing.T) {
 	sc.send(tea.KeyPressMsg{Code: '@', Text: "@", Mod: tea.ModAlt})
 	if sc.m.list.filter != "@" {
 		t.Fatalf("filter %q", sc.m.list.filter)
+	}
+}
+
+func TestALightBackgroundSwitchesToDeeperColours(t *testing.T) {
+	sc := newScreen(t, web)
+	if sc.m.theme.warn.GetForeground() != darkPalette.warn {
+		t.Fatal("not the dark theme to begin with")
+	}
+	sc.send(tea.BackgroundColorMsg{Color: color.White})
+	if sc.m.theme.warn.GetForeground() != lightPalette.warn {
+		t.Fatal("still the dark theme on a white background")
 	}
 }

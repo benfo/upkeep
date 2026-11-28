@@ -2,31 +2,13 @@ package tui
 
 import (
 	"image/color"
-
 	"strings"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
-// Colours, as the terminal's own 16-colour palette so they follow its theme.
-var (
-	black   = lipgloss.Color("0")
-	red     = lipgloss.Color("1")
-	green   = lipgloss.Color("2")
-	yellow  = lipgloss.Color("3")
-	blue    = lipgloss.Color("4")
-	magenta = lipgloss.Color("5")
-	cyan    = lipgloss.Color("6")
-	gray    = lipgloss.Color("8")
-
-	plain    = lipgloss.NewStyle()
-	dim      = plain.Faint(true)
-	bold     = plain.Bold(true)
-	inverse  = plain.Reverse(true)
-	fg       = func(c color.Color) lipgloss.Style { return plain.Foreground(c) }
-	tagStyle = []color.Color{cyan, magenta, yellow, green, blue, red}
-)
+var plain = lipgloss.NewStyle()
 
 const reset = "\x1b[0m"
 
@@ -103,7 +85,7 @@ func blank(width int) string { return strings.Repeat(" ", max(width, 0)) }
 // box draws content inside a rounded border of the given size, with one column of padding on the left.
 // Content rows are padded or clipped to the width-3 columns inside.
 func box(width, height int, border color.Color, content []string) []string {
-	style := fg(border)
+	style := plain.Foreground(border)
 	inner := width - 2
 	rows := make([]string, 0, height)
 	rows = append(rows, style.Render("╭"+strings.Repeat("─", inner)+"╮"))
@@ -133,7 +115,7 @@ func besideEachOther(left, right []string) []string {
 }
 
 // scrollbar is a one-column track with a thumb sized and placed by how much of total is on screen. Blank when it all fits.
-func scrollbar(height, total, start int) []string {
+func scrollbar(th theme, height, total, start int) []string {
 	cells := make([]string, height)
 	if total <= height {
 		for i := range cells {
@@ -145,9 +127,9 @@ func scrollbar(height, total, start int) []string {
 	top := roundDiv((height-thumb)*start, total-height)
 	for i := range cells {
 		if i >= top && i < top+thumb {
-			cells[i] = fg(cyan).Render("┃")
+			cells[i] = th.accent.Render("┃")
 		} else {
-			cells[i] = dim.Render("│")
+			cells[i] = th.dim.Render("│")
 		}
 	}
 	return cells
