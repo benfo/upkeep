@@ -22,6 +22,7 @@ import {
   shortName,
   SidebarRow,
   stepLeft,
+  startOrStop,
   stepRight,
   visibleWindow,
   type Selectable,
@@ -347,7 +348,7 @@ export function Tui({ project, runner, logs, quit }: Props) {
       yes: () => {
         showNotice(`Stopping ${holder}…`);
         void (owner.container ? stopContainer(owner.container.id) : stopProcess(owner.pid)).then((error) => {
-          showNotice(error ? `Couldn't stop ${holder}: ${error}` : `Stopped ${holder} · enter starts ${name}`);
+          showNotice(error ? `Couldn't stop ${holder}: ${error}` : `Stopped ${holder} · s starts ${name}`);
           recheckBusy();
         });
       },
@@ -532,9 +533,20 @@ export function Tui({ project, runner, logs, quit }: Props) {
       case "q":
         if (runningApps.length === 0) return stopAndQuit();
         return setConfirm({ message: `Stop ${plural(runningApps.length, "running service")} and quit?`, yes: stopAndQuit, yesKey: "q" });
-      case "s":
-        if (app && !isActive(runner.state(app.id)) && busy.has(app.id)) return freePort(app);
-        return onTargets("Stop", stop);
+      case "s": {
+        const running = (a: App) => isActive(runner.state(a.id)) || runner.restartPending(a.id);
+        switch (startOrStop(selected, running, (a) => busy.has(a.id))) {
+          case "stop":
+            if (selected?.type !== "preset") return stop(targets);
+            return setConfirm({
+              message: `Stop ${plural(targets.filter(running).length, "running service")} in ${selected.name}?`,
+              yes: () => stop(targets),
+            });
+          case "freePort": return freePort(app!);
+          case "start": return void runner.start(targets);
+        }
+        return;
+      }
       case "r": return onTargets("Restart", restart);
       case "o": {
         if (!app) return showNotice("Select a service to open");
@@ -661,11 +673,11 @@ export function Tui({ project, runner, logs, quit }: Props) {
         const free = owner && stoppable(owner)
           ? [{ label: `Stop ${holderLabel(owner)}, holding :${app.port} for ${name}`, hint: "asks first", run: () => freePort(app) }]
           : [];
-        return [{ label: `Start ${name}`, run: () => void runner.start([app]) }, ...free, showCommand, restartCommand, ...watchCommand];
+        return [{ label: `Start ${name}`, hint: "s", run: () => void runner.start([app]) }, ...free, showCommand, restartCommand, ...watchCommand];
       }
       return [
         { label: `Restart ${name}`, run: () => restart([app]) },
-        { label: `Stop ${name}`, run: () => stop([app]) },
+        { label: `Stop ${name}`, hint: "s", run: () => stop([app]) },
         ...(url ? [{ label: `Open ${name} in the browser`, hint: url, run: () => void open(url) }] : []),
         showCommand,
         restartCommand,

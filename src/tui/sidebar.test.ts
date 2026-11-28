@@ -4,7 +4,7 @@ import type { DevxConfig } from "../config.js";
 import type { AppState } from "../runner/runner.js";
 import { app, config } from "../testing/fixtures.js";
 import type { App } from "../types.js";
-import { buildItems, stepLeft, stepRight, type Item, type ListOptions, type Selectable } from "./sidebar.js";
+import { buildItems, startOrStop, stepLeft, stepRight, type Item, type ListOptions, type Selectable } from "./sidebar.js";
 
 const rs = app("dotnet:Platform.Api.RS", "dotnet", "backend/Platform.Api/Platform.Api.RS/Platform.Api.RS.csproj");
 const dashboard = app("dotnet:Platform.Dashboard", "dotnet", "backend/Platform.Api/Platform.Dashboard/Platform.Dashboard.csproj");
@@ -104,5 +104,44 @@ describe("stepRight and stepLeft", () => {
   it("does nothing to the left of a collapsed preset or a service", () => {
     assert.deepEqual(stepLeft(collapsed), { type: "none" });
     assert.deepEqual(stepLeft(service), { type: "none" });
+  });
+});
+
+describe("startOrStop", () => {
+  const checkout: Selectable = { type: "preset", name: "checkout", apps: [rs, web], expanded: false };
+  const service: Selectable = { type: "app", app: web, label: "web" };
+  const member: Selectable = { type: "member", preset: "checkout", app: web };
+  const is = (...ids: string[]) => (a: App) => ids.includes(a.id);
+  const none = () => false;
+
+  it("starts a stopped service, member or preset", () => {
+    assert.equal(startOrStop(service, none, none), "start");
+    assert.equal(startOrStop(member, none, none), "start");
+    assert.equal(startOrStop(checkout, none, none), "start");
+  });
+
+  it("stops a running service", () => {
+    assert.equal(startOrStop(service, is(web.id), none), "stop");
+  });
+
+  it("stops a preset when any of its services runs", () => {
+    assert.equal(startOrStop(checkout, is(rs.id), none), "stop");
+  });
+
+  it("offers to free the port of a stopped service another process holds", () => {
+    assert.equal(startOrStop(service, none, is(web.id)), "freePort");
+    assert.equal(startOrStop(member, none, is(web.id)), "freePort");
+  });
+
+  it("stops rather than frees the port when the service itself runs", () => {
+    assert.equal(startOrStop(service, is(web.id), is(web.id)), "stop");
+  });
+
+  it("starts a preset even when a member's port is held, leaving the runner to report it", () => {
+    assert.equal(startOrStop(checkout, none, is(web.id)), "start");
+  });
+
+  it("does nothing with no selection", () => {
+    assert.equal(startOrStop(undefined, none, none), null);
   });
 });

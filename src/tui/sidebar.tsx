@@ -145,6 +145,22 @@ export function stepLeft(item: Selectable | undefined): TreeStep {
   return { type: "none" };
 }
 
+/**
+ * What s does to the selection: stop it if anything in it runs (or waits to restart), otherwise start it.
+ * A stopped service whose port another process holds offers to free the port instead, since starting would fail.
+ */
+export function startOrStop(
+  item: Selectable | undefined,
+  running: (app: App) => boolean,
+  portHeld: (app: App) => boolean,
+): "start" | "stop" | "freePort" | null {
+  const apps = appsOf(item);
+  if (apps.length === 0) return null;
+  if (apps.some(running)) return "stop";
+  if (item!.type !== "preset" && portHeld(apps[0]!)) return "freePort";
+  return "start";
+}
+
 export const appsOf = (item: Selectable | undefined): App[] =>
   !item ? [] : item.type === "preset" ? item.apps : [item.app];
 
