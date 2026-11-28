@@ -272,3 +272,65 @@ func TestPastingOutsideATextFieldRunsNothing(t *testing.T) {
 		t.Fatal("pasted q ran the quit command")
 	}
 }
+
+func (sc *screen) click(x, y int) { sc.send(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}) }
+
+// lineOf finds the screen row and column where text is drawn.
+func (sc *screen) lineOf(text string) (x, y int) {
+	sc.t.Helper()
+	for y, row := range strings.Split(sc.text(), "\n") {
+		if i := strings.Index(row, text); i >= 0 {
+			return ansi.StringWidth(row[:i]), y
+		}
+	}
+	sc.t.Fatalf("screen lacks %q:\n%s", text, sc.text())
+	return 0, 0
+}
+
+func TestOverlaysOpenOverTheScreenAndKeepTheListInView(t *testing.T) {
+	sc := newScreen(t, web, pg)
+	sc.send(tea.WindowSizeMsg{Width: 140, Height: 30})
+	sc.press("?")
+	sc.shows("command palette: every service and action")
+	sc.shows("Services · by folder")
+}
+
+func TestClickingAViewMenuEntryChangesItAndKeepsTheMenuOpen(t *testing.T) {
+	sc := newScreen(t, web)
+	sc.press("v")
+	x, y := sc.lineOf("wrap log lines")
+	sc.click(x, y)
+	if !sc.m.config.View.Wrap {
+		t.Fatal("click didn't turn wrap on")
+	}
+	sc.shows("desktop notifications")
+
+	sc.click(0, 0)
+	sc.lacks("desktop notifications")
+}
+
+func TestClickingAPaletteMatchRunsIt(t *testing.T) {
+	sc := newScreen(t, web)
+	sc.press(":", "level")
+	x, y := sc.lineOf("Cycle the log level")
+	sc.click(x, y)
+	if sc.m.log.level != logs.Warn || sc.m.overlay != noOverlay {
+		t.Fatalf("level %v, overlay %v", sc.m.log.level, sc.m.overlay)
+	}
+}
+
+func TestTheScreenStillFitsWithAnOverlayOpen(t *testing.T) {
+	for _, keys := range []string{":", "?", "v", "m"} {
+		sc := newScreen(t, allApps...)
+		sc.press(keys)
+		rows := strings.Split(sc.m.View().Content, "\n")
+		if len(rows) != 24 {
+			t.Fatalf("%s: %d rows", keys, len(rows))
+		}
+		for i, row := range rows {
+			if w := ansi.StringWidth(row); w != 80 {
+				t.Fatalf("%s: row %d is %d wide: %q", keys, i, w, ansi.Strip(row))
+			}
+		}
+	}
+}

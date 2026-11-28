@@ -344,11 +344,9 @@ func (m *Model) handleWheel(msg tea.Mouse) {
 func (m *Model) handleClick(msg tea.Mouse) {
 	f := m.frame()
 	overList := m.config.View.Sidebar && msg.X < f.sidebarWidth
-	if msg.Button != tea.MouseLeft || m.prompt != nil || m.confirm != nil {
+	if msg.Button != tea.MouseLeft || m.prompt != nil || m.confirm != nil || m.clickOverlay(f, msg.X, msg.Y) {
 		return
 	}
-
-	m.overlay = noOverlay
 	if !overList {
 		m.focus = logsPane
 		if clicked, ok := logs.LineAtRow(f.lineRows, msg.Y-firstRow); ok {

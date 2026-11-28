@@ -38,15 +38,15 @@ func (m *Model) render() string {
 
 	var left []string
 	logsWidth := columns
-	if m.config.View.Sidebar && m.overlay != helpOverlay {
+	if m.config.View.Sidebar {
 		left = box(f.sidebarWidth, f.bodyHeight, m.borderColour(f, listPane), m.sidebarContent(f))
 		logsWidth -= f.sidebarWidth
 	}
-	right := box(logsWidth, f.bodyHeight, m.borderColour(f, logsPane), m.logsContent(f, logsWidth-3))
+	right := box(logsWidth, f.bodyHeight, m.borderColour(f, logsPane), m.logLines(f, logsWidth-3))
 
 	rows := besideEachOther(left, right)
-	rows = append(rows, footerLine(m.theme, m.footerState(f)).render(columns, plain))
-	return strings.Join(rows, "\n")
+	screen := strings.Join(rows, "\n")
+	return m.withOverlay(f, screen) + "\n" + footerLine(m.theme, m.footerState(f)).render(columns, plain)
 }
 
 func (m *Model) borderColour(f frame, p pane) color.Color {
@@ -175,28 +175,6 @@ func (m *Model) statusDot(app apps.App) span {
 	}
 }
 
-func (m *Model) logsContent(f frame, width int) []string {
-	th := m.theme
-	var lines []line
-	switch m.overlay {
-	case helpOverlay:
-		lines = helpLines(th)
-	case viewOverlay:
-		lines = menuLines(th, "View", m.viewMenu(), "esc or v closes this")
-	case menuOverlay:
-		lines = menuLines(th, m.menuTitle(f), m.selectionMenu(f), "a key runs it · esc or m closes this")
-	case paletteOverlay:
-		lines = m.paletteLines(f)
-	default:
-		return m.logLines(f, width)
-	}
-	rows := make([]string, len(lines))
-	for i, l := range lines {
-		rows[i] = l.render(width, plain)
-	}
-	return rows
-}
-
 func (m *Model) menuTitle(f frame) string {
 	switch {
 	case f.selected == nil:
@@ -208,10 +186,10 @@ func (m *Model) menuTitle(f frame) string {
 	}
 }
 
-func (m *Model) paletteLines(f frame) []line {
+// paletteLines are the query, then each match, the chosen one highlighted.
+func (m *Model) paletteLines(matches []PaletteMatch) []line {
 	th := m.theme
-	matches := m.paletteMatches(f)
-	lines := []line{{styled(": ", th.accent), unstyled(m.editor.view(th)), styled("  type to search services and actions · ↑↓ pick · enter run · esc close", th.dim)}}
+	lines := []line{{styled(": ", th.accent), unstyled(m.editor.view(th)), styled("  search services and actions · ↑↓ pick · enter or click runs · esc closes", th.dim)}}
 	if len(matches) == 0 {
 		return append(lines, nil, line{styled("Nothing matches", th.dim)})
 	}
