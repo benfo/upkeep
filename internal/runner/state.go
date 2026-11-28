@@ -27,6 +27,9 @@ type State struct {
 // Active reports whether the app is starting or ready.
 func (s State) Active() bool { return s.Status == StatusStarting || s.Status == StatusReady }
 
+// Ready reports whether the app is up and answering.
+func (s State) Ready() bool { return s.Status == StatusReady }
+
 // Failed reports whether the app crashed or couldn't start.
 func (s State) Failed() bool {
 	return s.Status == StatusBlocked || (s.Status == StatusExited && s.Code != 0)

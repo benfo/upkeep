@@ -29,6 +29,7 @@ func (m *Model) View() tea.View {
 	// Focus reports decide whether to send desktop notifications.
 	view.ReportFocus = true
 	view.WindowTitle = m.tabTitle()
+	view.ProgressBar = m.progressBar()
 	return view
 }
 
@@ -159,7 +160,7 @@ func (m *Model) statusDot(app apps.App) span {
 	case known && state.Status == runner.StatusReady:
 		return styled("●", th.ok)
 	case known && state.Status == runner.StatusStarting:
-		return styled("◌", th.ok)
+		return styled(m.spinner.View(), th.ok)
 	case m.runner.RestartPending(app.ID):
 		return styled("↻", th.warn)
 	case known && state.Status == runner.StatusExited:

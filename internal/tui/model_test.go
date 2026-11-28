@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -12,6 +13,7 @@ import (
 	"devx/internal/apps"
 	"devx/internal/config"
 	"devx/internal/discovery"
+	"devx/internal/fixtures"
 	"devx/internal/logs"
 	"devx/internal/runner"
 )
@@ -366,5 +368,32 @@ func TestDraggingTheBorderResizesTheListAndSavesIt(t *testing.T) {
 	saved, _ := config.Load(sc.m.project.Root)
 	if saved.View.SidebarWidth != border+7 {
 		t.Fatalf("saved %d", saved.View.SidebarWidth)
+	}
+}
+
+func TestTheTabShowsProgressWhileStartingAndAnErrorAfterACrash(t *testing.T) {
+	slow := fixtures.Script("slow", "sleep")
+	slow.Port = fixtures.FreePort() // never opens, so it stays starting
+	crash := fixtures.Script("crash", "exit", "1")
+	sc := newScreen(t, slow, crash)
+	defer sc.m.runner.Stop()
+
+	sc.m.runner.Start([]apps.App{slow})
+	sc.send(runnerMsg{runner.Starting{App: slow}})
+	if bar := sc.m.View().ProgressBar; bar == nil || bar.State != tea.ProgressBarIndeterminate {
+		t.Fatalf("while starting: %+v", bar)
+	}
+	if !sc.m.spinning {
+		t.Fatal("the spinner isn't turning")
+	}
+
+	sc.m.runner.StopApp(slow)
+	sc.m.runner.Start([]apps.App{crash})
+	deadline := time.Now().Add(5 * time.Second)
+	for state, _ := sc.m.runner.State(crash.ID); !state.Failed() && time.Now().Before(deadline); state, _ = sc.m.runner.State(crash.ID) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if bar := sc.m.View().ProgressBar; bar == nil || bar.State != tea.ProgressBarError {
+		t.Fatalf("after a crash: %+v", bar)
 	}
 }

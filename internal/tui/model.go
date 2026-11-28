@@ -4,11 +4,10 @@ package tui
 import (
 	"fmt"
 	"os"
-	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
+	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 
 	"devx/internal/apps"
@@ -116,7 +115,10 @@ type Model struct {
 	terminalFocused bool
 	startedAt       map[string]time.Time
 	drag            drag
-	lastClick       struct {
+	// spinner turns beside starting services while any are starting.
+	spinner   spinner.Model
+	spinning  bool
+	lastClick struct {
 		key string
 		at  time.Time
 	}
@@ -191,6 +193,7 @@ func newModel(project *discovery.Project, r *runner.Runner, store *logs.Store) *
 		busy:            map[string]*ports.Owner{},
 		terminalFocused: true,
 		editor:          newEditor(),
+		spinner:         spinner.New(spinner.WithSpinner(spinner.MiniDot)),
 		startedAt:       map[string]time.Time{},
 	}
 }
@@ -223,6 +226,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.handleRelease()
 	case tea.BackgroundColorMsg:
 		m.theme = newTheme(msg.IsDark())
+	case spinner.TickMsg:
+		m.spin(msg)
 	case tea.FocusMsg:
 		m.terminalFocused = true
 	case tea.BlurMsg:
@@ -322,6 +327,7 @@ func (m *Model) handleEvent(event runner.Event) {
 	name := app.Short()
 	switch e := event.(type) {
 	case runner.Starting:
+		m.startSpinner()
 		now := time.Now()
 		m.startedAt[app.ID] = now
 		m.updateConfig(func(c *config.Config) { c.RecordStart(app.ID, now.UnixMilli()) })
@@ -378,27 +384,6 @@ func (m *Model) tellDesktop(title, message string) {
 	if !focused && m.config.View.Notify {
 		desktop.Notify(title, message)
 	}
-}
-
-func (m *Model) tabTitle() string {
-	parts := []string{"devx", filepath.Base(m.project.Root)}
-	up, failed := 0, 0
-	for _, app := range m.project.Apps {
-		state, ok := m.runner.State(app.ID)
-		if ok && state.Active() {
-			up++
-		}
-		if ok && state.Failed() {
-			failed++
-		}
-	}
-	if up > 0 {
-		parts = append(parts, fmt.Sprintf("%d up", up))
-	}
-	if failed > 0 {
-		parts = append(parts, fmt.Sprintf("%d failed", failed))
-	}
-	return strings.Join(parts, " · ")
 }
 
 // checkBusy finds apps devx isn't running whose port answers anyway. Only the scheduled check schedules the next.
