@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"devx/internal/apps"
@@ -36,23 +36,24 @@ func (sc *screen) send(msg tea.Msg) { sc.m.Update(msg) }
 
 // press types text, or presses a named key such as "tab", "enter", "esc", "up" or "shift+up".
 func (sc *screen) press(keys ...string) *screen {
-	named := map[string]tea.KeyType{
-		"tab": tea.KeyTab, "enter": tea.KeyEnter, "esc": tea.KeyEsc, "up": tea.KeyUp, "down": tea.KeyDown,
-		"shift+up": tea.KeyShiftUp, "backspace": tea.KeyBackspace, "right": tea.KeyRight, "left": tea.KeyLeft,
+	named := map[string]tea.Key{
+		"tab": {Code: tea.KeyTab}, "enter": {Code: tea.KeyEnter}, "esc": {Code: tea.KeyEscape}, "up": {Code: tea.KeyUp},
+		"down": {Code: tea.KeyDown}, "shift+up": {Code: tea.KeyUp, Mod: tea.ModShift}, "backspace": {Code: tea.KeyBackspace},
+		"right": {Code: tea.KeyRight}, "left": {Code: tea.KeyLeft}, "home": {Code: tea.KeyHome}, "ctrl+w": {Code: 'w', Mod: tea.ModCtrl},
 	}
 	for _, k := range keys {
-		if kind, ok := named[k]; ok {
-			sc.send(tea.KeyMsg{Type: kind})
+		if pressed, ok := named[k]; ok {
+			sc.send(tea.KeyPressMsg(pressed))
 			continue
 		}
 		for _, r := range k {
-			sc.send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+			sc.send(tea.KeyPressMsg{Code: r, Text: string(r)})
 		}
 	}
 	return sc
 }
 
-func (sc *screen) text() string { return ansi.Strip(sc.m.View()) }
+func (sc *screen) text() string { return ansi.Strip(sc.m.View().Content) }
 
 func (sc *screen) shows(want string) {
 	sc.t.Helper()
@@ -79,7 +80,7 @@ func TestTheScreenFillsTheTerminalExactly(t *testing.T) {
 	sc.output(rs, strings.Repeat("a very long line ", 20))
 	for _, wrap := range []bool{false, true} {
 		sc.m.config.View.Wrap = wrap
-		rows := strings.Split(sc.m.View(), "\n")
+		rows := strings.Split(sc.m.View().Content, "\n")
 		if len(rows) != 24 {
 			t.Fatalf("wrap %v: %d rows", wrap, len(rows))
 		}
@@ -187,7 +188,7 @@ func TestVisualModeSelectsLines(t *testing.T) {
 
 func TestQuittingWithNothingRunningStopsAtOnce(t *testing.T) {
 	sc := newScreen(t, web)
-	_, cmd := sc.m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
+	_, cmd := sc.m.Update(tea.KeyPressMsg{Code: 'q', Text: "q"})
 	if !sc.m.stopping || cmd == nil {
 		t.Fatal("q didn't start quitting")
 	}
@@ -228,7 +229,7 @@ func TestTheLogsStartFreshWhenTheSelectionChangesWithoutAKey(t *testing.T) {
 func TestAltGrCharactersCanBeTyped(t *testing.T) {
 	sc := newScreen(t, web)
 	sc.press("/")
-	sc.send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("@"), Alt: true})
+	sc.send(tea.KeyPressMsg{Code: '@', Text: "@", Mod: tea.ModAlt})
 	if sc.m.list.filter != "@" {
 		t.Fatalf("filter %q", sc.m.list.filter)
 	}

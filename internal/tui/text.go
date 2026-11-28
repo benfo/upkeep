@@ -1,9 +1,11 @@
 package tui
 
 import (
+	"image/color"
+
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -22,8 +24,8 @@ var (
 	dim      = plain.Faint(true)
 	bold     = plain.Bold(true)
 	inverse  = plain.Reverse(true)
-	fg       = func(c lipgloss.Color) lipgloss.Style { return plain.Foreground(c) }
-	tagStyle = []lipgloss.Color{cyan, magenta, yellow, green, blue, red}
+	fg       = func(c color.Color) lipgloss.Style { return plain.Foreground(c) }
+	tagStyle = []color.Color{cyan, magenta, yellow, green, blue, red}
 )
 
 const reset = "\x1b[0m"
@@ -100,7 +102,7 @@ func blank(width int) string { return strings.Repeat(" ", max(width, 0)) }
 
 // box draws content inside a rounded border of the given size, with one column of padding on the left.
 // Content rows are padded or clipped to the width-3 columns inside.
-func box(width, height int, border lipgloss.Color, content []string) []string {
+func box(width, height int, border color.Color, content []string) []string {
 	style := fg(border)
 	inner := width - 2
 	rows := make([]string, 0, height)

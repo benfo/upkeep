@@ -3,11 +3,12 @@ package logview
 
 import (
 	"fmt"
+	"image/color"
 	"io"
 	"strings"
 	"sync"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 
 	"devx/internal/apps"
 	"devx/internal/runner"
@@ -15,7 +16,7 @@ import (
 )
 
 var (
-	colours = []lipgloss.Color{"6", "5", "3", "2", "4", "1"}
+	colours = []color.Color{lipgloss.Color("6"), lipgloss.Color("5"), lipgloss.Color("3"), lipgloss.Color("2"), lipgloss.Color("4"), lipgloss.Color("1")}
 	dim     = lipgloss.NewStyle().Faint(true)
 	red     = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
 	green   = lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
@@ -101,7 +102,8 @@ func (v *view) tag(app apps.App) string {
 
 func (v *view) pad(name string) string { return fmt.Sprintf("%-*s", v.width, name) }
 
-func (v *view) println(tag, text string) { fmt.Fprintln(v.out, tag, text) }
+// println writes through lipgloss, which drops the colours when the output isn't a terminal.
+func (v *view) println(tag, text string) { lipgloss.Fprintln(v.out, tag, text) }
 
 func (v *view) settle(app apps.App, line string) {
 	v.summary = append(v.summary, "  "+line)

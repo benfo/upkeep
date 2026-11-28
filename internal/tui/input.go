@@ -4,7 +4,7 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"devx/internal/logs"
 )
@@ -19,17 +19,8 @@ const (
 // key is a key press: its name, such as "up", "shift+up", "ctrl+u" or "a", and the text it types, if any.
 type key struct{ name, text string }
 
-func keyOf(msg tea.KeyMsg) key {
-	k := key{name: msg.String()}
-	switch {
-	// Alt is kept: on Windows AltGr reports as Alt, and it types characters such as [ ] @ { } on many layouts.
-	case msg.Type == tea.KeyRunes:
-		k.text = string(msg.Runes)
-	case msg.Type == tea.KeySpace:
-		k.text = " "
-	}
-	return k
-}
+// Text is kept whatever the modifiers: on Windows AltGr reports as Alt, and it types characters such as [ ] @ { }.
+func keyOf(msg tea.KeyPressMsg) key { return key{name: msg.String(), text: msg.Text} }
 
 func (k key) up() bool            { return k.name == "up" || k.name == "shift+up" }
 func (k key) down() bool          { return k.name == "down" || k.name == "shift+down" }
@@ -315,13 +306,12 @@ func (m *Model) navigate(f frame, k key) bool {
 	return true
 }
 
-// handleMouse scrolls whichever pane is under the wheel, and picks what's clicked; a double click starts a service.
-func (m *Model) handleMouse(msg tea.MouseMsg) {
+// handleWheel scrolls whichever pane is under the pointer.
+func (m *Model) handleWheel(msg tea.Mouse) {
 	f := m.frame()
 	overList := m.config.View.Sidebar && msg.X < f.sidebarWidth
-
-	if msg.Action == tea.MouseActionPress && (msg.Button == tea.MouseButtonWheelUp || msg.Button == tea.MouseButtonWheelDown) {
-		up := msg.Button == tea.MouseButtonWheelUp
+	if msg.Button == tea.MouseWheelUp || msg.Button == tea.MouseWheelDown {
+		up := msg.Button == tea.MouseWheelUp
 		switch {
 		case overList && up:
 			m.move(f, -1)
@@ -332,9 +322,14 @@ func (m *Model) handleMouse(msg tea.MouseMsg) {
 		default:
 			m.scroll(f, -wheelLines)
 		}
-		return
 	}
-	if msg.Action != tea.MouseActionPress || msg.Button != tea.MouseButtonLeft || m.prompt != nil || m.confirm != nil {
+}
+
+// handleClick picks what's clicked; a double click starts a service.
+func (m *Model) handleClick(msg tea.Mouse) {
+	f := m.frame()
+	overList := m.config.View.Sidebar && msg.X < f.sidebarWidth
+	if msg.Button != tea.MouseLeft || m.prompt != nil || m.confirm != nil {
 		return
 	}
 

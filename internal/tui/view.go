@@ -2,10 +2,12 @@ package tui
 
 import (
 	"fmt"
+	"image/color"
 	"slices"
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"devx/internal/apps"
@@ -15,12 +17,24 @@ import (
 )
 
 var (
-	levelColours = map[logs.Level]lipgloss.Color{logs.Warn: yellow, logs.Error: red}
+	levelColours = map[logs.Level]color.Color{logs.Warn: yellow, logs.Error: red}
 	levelTitles  = map[logs.Level]string{logs.Warn: " · warnings and errors", logs.Error: " · errors only"}
 	matchStyle   = plain.Foreground(black).Background(yellow)
 )
 
-func (m *Model) View() string {
+// View draws the screen and declares how the terminal should behave around it.
+func (m *Model) View() tea.View {
+	view := tea.NewView(m.render())
+	view.AltScreen = true
+	// Without mouse reporting the terminal turns the wheel into arrow keys, which move the service list.
+	view.MouseMode = tea.MouseModeCellMotion
+	// Focus reports decide whether to send desktop notifications.
+	view.ReportFocus = true
+	view.WindowTitle = m.tabTitle()
+	return view
+}
+
+func (m *Model) render() string {
 	f := m.frame()
 	columns, _ := m.size()
 
@@ -37,7 +51,7 @@ func (m *Model) View() string {
 	return strings.Join(rows, "\n")
 }
 
-func (m *Model) borderColour(f frame, p pane) lipgloss.Color {
+func (m *Model) borderColour(f frame, p pane) color.Color {
 	if f.focus == p {
 		return cyan
 	}
@@ -371,7 +385,7 @@ func (m *Model) logRows(f frame, l logs.Line, highlighted bool) []string {
 	return wrapped
 }
 
-func (m *Model) colourOf(appID string) lipgloss.Color {
+func (m *Model) colourOf(appID string) color.Color {
 	if colour, ok := m.colours[appID]; ok {
 		return colour
 	}

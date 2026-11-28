@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 	"github.com/spf13/cobra"
 
 	"devx/internal/apps"
@@ -37,7 +37,7 @@ func lsCommand() *cobra.Command {
 }
 
 func printProject(project *discovery.Project) {
-	fmt.Println(dim.Render(project.Root))
+	lipgloss.Println(dim.Render(project.Root))
 
 	idWidth := 0
 	for _, app := range project.Apps {
@@ -48,7 +48,7 @@ func printProject(project *discovery.Project) {
 		if len(group) == 0 {
 			continue
 		}
-		fmt.Printf("\n%s\n", bold.Render(kind.Label()))
+		lipgloss.Printf("\n%s\n", bold.Render(kind.Label()))
 		for _, app := range group {
 			port := strings.Repeat(" ", 7)
 			if app.Port != 0 {
@@ -58,16 +58,16 @@ func printProject(project *discovery.Project) {
 			if project.Config.IsHidden(app.ID) {
 				hidden = yellow.Render(" (hidden)")
 			}
-			fmt.Printf("  %-*s  %s %s%s\n", idWidth, app.ID, port, dim.Render(app.Source), hidden)
+			lipgloss.Printf("  %-*s  %s %s%s\n", idWidth, app.ID, port, dim.Render(app.Source), hidden)
 		}
 	}
 
 	if project.Config.Presets.Len() == 0 {
 		return
 	}
-	fmt.Printf("\n%s\n", bold.Render("Presets"))
+	lipgloss.Printf("\n%s\n", bold.Render("Presets"))
 	for _, name := range project.Config.Presets.Names() {
 		ids, _ := project.Config.Presets.Get(name)
-		fmt.Printf("  %s  %s\n", green.Render(name), dim.Render(strings.Join(ids, ", ")))
+		lipgloss.Printf("  %s  %s\n", green.Render(name), dim.Render(strings.Join(ids, ", ")))
 	}
 }

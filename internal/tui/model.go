@@ -3,14 +3,14 @@ package tui
 
 import (
 	"fmt"
+	"image/color"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
 
 	"devx/internal/apps"
 	"devx/internal/config"
@@ -86,7 +86,7 @@ type Model struct {
 	logs    *logs.Store
 	saver   *config.Saver
 	config  config.Config
-	colours map[string]lipgloss.Color
+	colours map[string]color.Color
 
 	width, height int
 	focus         pane
@@ -116,7 +116,6 @@ type Model struct {
 		key string
 		at  time.Time
 	}
-	title   string
 	matches matchCache
 	// drawnSelection is the selected row when the screen was last updated, to notice the selection changing
 	// however it changed: by a key, or by a service stopping and dropping out of the list.
@@ -149,7 +148,7 @@ func Run(project *discovery.Project, r *runner.Runner, initial []apps.App) int {
 	r.Subscribe(store.Handle)
 	model := newModel(project, r, store)
 
-	program := tea.NewProgram(model, tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithReportFocus(), tea.WithFPS(30))
+	program := tea.NewProgram(model, tea.WithFPS(30))
 	r.Subscribe(func(event runner.Event) {
 		// Output is read from the store on each redraw; only state changes need the model.
 		if _, isOutput := event.(runner.Output); !isOutput {
@@ -171,7 +170,7 @@ func Run(project *discovery.Project, r *runner.Runner, initial []apps.App) int {
 }
 
 func newModel(project *discovery.Project, r *runner.Runner, store *logs.Store) *Model {
-	colours := map[string]lipgloss.Color{}
+	colours := map[string]color.Color{}
 	for i, app := range project.Apps {
 		colours[app.ID] = tagStyle[i%len(tagStyle)]
 	}
@@ -200,10 +199,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		m.handleKey(keyOf(msg))
-	case tea.MouseMsg:
-		m.handleMouse(msg)
+	case tea.PasteMsg:
+		m.handleKey(key{text: msg.Content})
+	case tea.MouseWheelMsg:
+		m.handleWheel(msg.Mouse())
+	case tea.MouseClickMsg:
+		m.handleClick(msg.Mouse())
 	case tea.FocusMsg:
 		m.terminalFocused = true
 	case tea.BlurMsg:
@@ -249,7 +252,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 // afterUpdate does what follows from the new state: a fresh view of the newly selected service's logs,
-// settling a jump into the logs, the tab's title, and which pid serves the selected service.
+// settling a jump into the logs, and which pid serves the selected service.
 func (m *Model) afterUpdate() {
 	if selected := m.listFrame().selectedKey(); selected != m.drawnSelection {
 		m.drawnSelection = selected
@@ -260,10 +263,6 @@ func (m *Model) afterUpdate() {
 	}
 	m.settleJump()
 
-	if title := m.tabTitle(); title != m.title {
-		m.title = title
-		m.do(tea.SetWindowTitle(title))
-	}
 	if port := m.servingPort(m.frame()); port != m.listener.port {
 		m.listener = struct{ port, pid int }{port, 0}
 		m.do(m.findListener(port))

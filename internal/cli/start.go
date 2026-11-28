@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/lipgloss/v2"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
@@ -95,7 +96,7 @@ func runPlain(r *runner.Runner, chosen []apps.App) {
 		return
 	case <-interrupts:
 	}
-	fmt.Println(dim.Render("\nStopping… (Ctrl+C again to force)"))
+	lipgloss.Println(dim.Render("\nStopping… (Ctrl+C again to force)"))
 	go func() {
 		<-interrupts
 		os.Exit(130)
