@@ -334,3 +334,37 @@ func TestTheScreenStillFitsWithAnOverlayOpen(t *testing.T) {
 		}
 	}
 }
+
+func (sc *screen) drag(fromX, fromY, toX, toY int) {
+	sc.send(tea.MouseClickMsg{X: fromX, Y: fromY, Button: tea.MouseLeft})
+	sc.send(tea.MouseMotionMsg{X: toX, Y: toY, Button: tea.MouseLeft})
+	sc.send(tea.MouseReleaseMsg{X: toX, Y: toY, Button: tea.MouseLeft})
+}
+
+func TestDraggingOverLogLinesSelectsThem(t *testing.T) {
+	sc := newScreen(t, web)
+	sc.output(web, "one", "two", "three", "four")
+	_, from := sc.lineOf("two")
+	_, to := sc.lineOf("four")
+	sc.drag(60, from, 60, to)
+
+	f := sc.m.frame()
+	if f.selection == nil || f.selection.count() != 3 {
+		t.Fatalf("selection %+v", f.selection)
+	}
+}
+
+func TestDraggingTheBorderResizesTheListAndSavesIt(t *testing.T) {
+	sc := newScreen(t, web)
+	border := sc.m.frame().sidebarWidth - 1
+	sc.drag(border, 5, border+6, 5)
+
+	if got := sc.m.frame().sidebarWidth; got != border+7 {
+		t.Fatalf("width %d, want %d", got, border+7)
+	}
+	sc.m.saver.Flush()
+	saved, _ := config.Load(sc.m.project.Root)
+	if saved.View.SidebarWidth != border+7 {
+		t.Fatalf("saved %d", saved.View.SidebarWidth)
+	}
+}

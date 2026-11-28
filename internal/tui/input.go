@@ -2,18 +2,10 @@ package tui
 
 import (
 	"strings"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"devx/internal/logs"
-)
-
-const (
-	// firstRow is the screen row (0-based) of the first list item and first log line: border, then the pane's title.
-	firstRow       = 2
-	wheelLines     = 3
-	doubleClickGap = 400 * time.Millisecond
 )
 
 // key is a key press or a paste: its name, such as "up", "shift+up", "ctrl+u" or "a", the text it types, if any,
@@ -319,57 +311,4 @@ func (m *Model) navigate(f frame, k key) bool {
 		return false
 	}
 	return true
-}
-
-// handleWheel scrolls whichever pane is under the pointer.
-func (m *Model) handleWheel(msg tea.Mouse) {
-	f := m.frame()
-	overList := m.config.View.Sidebar && msg.X < f.sidebarWidth
-	if msg.Button == tea.MouseWheelUp || msg.Button == tea.MouseWheelDown {
-		up := msg.Button == tea.MouseWheelUp
-		switch {
-		case overList && up:
-			m.move(f, -1)
-		case overList:
-			m.move(f, 1)
-		case up:
-			m.scroll(f, wheelLines)
-		default:
-			m.scroll(f, -wheelLines)
-		}
-	}
-}
-
-// handleClick picks what's clicked; a double click starts a service.
-func (m *Model) handleClick(msg tea.Mouse) {
-	f := m.frame()
-	overList := m.config.View.Sidebar && msg.X < f.sidebarWidth
-	if msg.Button != tea.MouseLeft || m.prompt != nil || m.confirm != nil || m.clickOverlay(f, msg.X, msg.Y) {
-		return
-	}
-	if !overList {
-		m.focus = logsPane
-		if clicked, ok := logs.LineAtRow(f.lineRows, msg.Y-firstRow); ok {
-			m.log.cursor = len(f.lines) - 1 - clicked
-			m.clearSelection()
-		}
-		return
-	}
-
-	m.focus = listPane
-	row := msg.Y - firstRow
-	if row < 0 || row >= len(f.windowRows) || f.windowRows[row].Type == HeaderItem {
-		return
-	}
-	item := f.windowRows[row]
-	now := time.Now()
-	double := m.lastClick.key == item.Key() && now.Sub(m.lastClick.at) < doubleClickGap
-	m.lastClick.key, m.lastClick.at = item.Key(), now
-	if double {
-		m.lastClick.at = time.Time{}
-	}
-	m.list.selectedKey = item.Key()
-	if double {
-		m.start(item.Targets())
-	}
 }

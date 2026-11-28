@@ -21,7 +21,7 @@ var Help = []HelpSection{
 	{"Move", [][2]string{
 		{"↑↓ · j k", "move in the list, or the highlighted log line"},
 		{"→ l · ← h", "deeper: open a preset, into logs · back out"},
-		{"tab · click · wheel", "switch pane · pick · scroll under the pointer"},
+		{"tab · click · wheel", "switch pane · pick, run a menu entry · scroll"},
 		{"pgup pgdn · ctrl+u/d", "a page · half a page"},
 		{"home end · g G", "top · bottom; bottom follows new log lines"},
 	}},
@@ -37,12 +37,13 @@ var Help = []HelpSection{
 		{"/ · n N · esc", "filter list, search logs · next match · clear"},
 		{"shift+↑↓ · V", "select lines · start a selection, then move"},
 		{"y · Y", "copy selected or highlighted lines · screen"},
-		{"shift+drag", "the terminal's own text selection"},
+		{"drag · shift+drag", "select lines · the terminal's own selection"},
 	}},
 	{"More", [][2]string{
 		{": · ctrl+p", "command palette: every service and action"},
 		{"v", "view: group, sort, wrap, hidden, notifications"},
-		{"z · [ ]", "hide the list · narrow or widen it"},
+		{"z · [ ]", "hide the list · narrow, widen or drag its edge"},
+		{"ctrl+w · ctrl+u", "in a text field: delete a word · the line"},
 		{"q · ctrl+c", "quit (asks if services run) · quit now"},
 	}},
 }

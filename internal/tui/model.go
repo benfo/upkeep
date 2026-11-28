@@ -115,6 +115,7 @@ type Model struct {
 	// terminalFocused decides whether to send desktop notifications.
 	terminalFocused bool
 	startedAt       map[string]time.Time
+	drag            drag
 	lastClick       struct {
 		key string
 		at  time.Time
@@ -216,6 +217,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.handleWheel(msg.Mouse())
 	case tea.MouseClickMsg:
 		m.handleClick(msg.Mouse())
+	case tea.MouseMotionMsg:
+		m.handleMotion(msg.Mouse())
+	case tea.MouseReleaseMsg:
+		m.handleRelease()
 	case tea.BackgroundColorMsg:
 		m.theme = newTheme(msg.IsDark())
 	case tea.FocusMsg:
