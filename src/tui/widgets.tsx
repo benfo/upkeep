@@ -31,13 +31,15 @@ export type Prompt = {
 /** `yesKey` is accepted alongside y/enter, so pressing q twice quits. */
 export type Confirm = { message: string; yes: () => void; yesKey?: string };
 
+/** The keys used most; ? lists the rest. */
+export const FOOTER = "s start/stop · r restart · m menu · / filter · : commands · ? all keys · q quit";
+
 export function Footer(props: {
   stopping: boolean;
   confirm: Confirm | null;
   prompt: Prompt | null;
   notice: string | null;
   filtering: boolean;
-  combined: boolean;
   /** Lines selected in visual mode, or null outside it. */
   selecting: number | null;
   /** The log search being typed, or null when not typing one. */
@@ -82,52 +84,69 @@ export function Footer(props: {
 
   return (
     <Text dimColor wrap="truncate-end">
-      {`: commands · tab focus · ←→ in/out · s start/stop · r restart · m menu · o open · c ${props.combined ? "selected" : "combined"} · e level · v view · / filter · ? keys · q quit`}
+      {FOOTER}
     </Text>
   );
 }
 
-const KEYS: [string, string][] = [
-  [": · ctrl+p", "command palette: search every service and action by name"],
-  ["tab · click", "switch focus between the list and the logs"],
-  ["→ · l", "go deeper: expand a preset, enter it, then on into the service's logs"],
-  ["← · h", "back out: from the logs to the list, collapse a preset, member to its preset"],
-  ["↑↓ · j k · click", "move in the list, or move the highlighted log line"],
-  ["pgup pgdn · ctrl+u/d", "a page · half a page in the focused pane"],
-  ["home end · g G", "top · bottom; in the logs, bottom follows new output"],
-  ["wheel", "scroll whichever pane is under the pointer"],
-  ["enter · double-click", "start the selected service or preset"],
-  ["s · r", "start or stop · restart (stopping or restarting a whole preset asks first); s also cancels a pending ↻ restart"],
-  ["s on a yellow ●", "stop the process or container holding its port (asks first; the log title names it)"],
-  ["o", "open the selected service in the browser"],
-  ["p", "pin a service; combined logs show only pinned ones"],
-  ["m", "menu for the selection: auto-restart ↻, dotnet watch ◉, hide, presets (new, add, remove, rename, delete)"],
-  ["c", "combined logs or the selection's logs"],
-  ["e", "log level: all → warnings and errors → errors only"],
-  ["shift+↑↓ · V", "select log lines from the highlighted one · or start a selection, then move"],
-  ["y · Y", "copy the selected or highlighted log lines (logs focused) · every line on screen"],
-  ["L", "open all the lines in view in VS Code"],
-  ["w", "wrap long log lines instead of cutting them off"],
-  ["shift+drag", "select text with the mouse (the terminal's own selection)"],
-  ["z", "hide the list so the logs fill the screen"],
-  ["[ · ]", "narrow · widen the list"],
-  ["v", "view menu: grouping, sorting, running only, hidden, restore"],
-  [".", "show or leave out hidden services"],
-  ["/ · esc", "filter the list, or search the logs when they're focused · clear"],
-  ["n · N", "with a log search showing: next older · next newer match"],
-  ["q · ctrl+c", "quit (asks if services run) · quit now, twice to force"],
+/** Every key, grouped; the section name sits beside its first row so headings cost no rows. */
+export const HELP: { section: string; keys: [string, string][] }[] = [
+  {
+    section: "Move",
+    keys: [
+      ["↑↓ · j k", "move in the list, or the highlighted log line"],
+      ["→ l · ← h", "deeper: open a preset, into logs · back out"],
+      ["tab · click · wheel", "switch pane · pick · scroll under the pointer"],
+      ["pgup pgdn · ctrl+u/d", "a page · half a page"],
+      ["home end · g G", "top · bottom; bottom follows new log lines"],
+    ],
+  },
+  {
+    section: "Service",
+    keys: [
+      ["s · enter", "start or stop · start; yellow ●: free its port"],
+      ["r", "restart (asks first for a preset)"],
+      ["m", "menu: auto-restart ↻, watch ◉, hide, presets"],
+      ["o", "open in browser · from the logs: in VS Code"],
+      ["p · c", "pin · combined logs (only pinned ones, if any)"],
+    ],
+  },
+  {
+    section: "Logs",
+    keys: [
+      ["e", "level: all → warnings and errors → errors"],
+      ["/ · n N · esc", "filter list, search logs · next match · clear"],
+      ["shift+↑↓ · V", "select lines · start a selection, then move"],
+      ["y · Y", "copy selected or highlighted lines · screen"],
+      ["shift+drag", "the terminal's own text selection"],
+    ],
+  },
+  {
+    section: "More",
+    keys: [
+      [": · ctrl+p", "command palette: every service and action"],
+      ["v", "view: group, sort, wrap, hidden, notifications"],
+      ["z · [ ]", "hide the list · narrow or widen it"],
+      ["q · ctrl+c", "quit (asks if services run) · quit now"],
+    ],
+  },
 ];
 
 export function Help() {
-  const width = Math.max(...KEYS.map(([k]) => k.length));
+  const sectionWidth = Math.max(...HELP.map((h) => h.section.length)) + 2;
+  const keyWidth = Math.max(...HELP.flatMap((h) => h.keys.map(([k]) => k.length))) + 2;
   return (
     <Box flexDirection="column">
-      {KEYS.map(([keys, what]) => (
-        <Text key={keys} wrap="truncate-end">
-          <Text color="cyan">{keys.padEnd(width)}</Text>  {what}
-        </Text>
-      ))}
-      <Text dimColor>{"\nany key closes this"}</Text>
+      {HELP.flatMap(({ section, keys }) =>
+        keys.map(([k, what], i) => (
+          <Text key={k} wrap="truncate-end">
+            <Text bold>{(i === 0 ? section : "").padEnd(sectionWidth)}</Text>
+            <Text color="cyan">{k.padEnd(keyWidth)}</Text>
+            {what}
+          </Text>
+        )),
+      )}
+      <Text dimColor>any key closes this</Text>
     </Box>
   );
 }

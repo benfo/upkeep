@@ -389,7 +389,7 @@ export function Tui({ project, runner, logs, quit }: Props) {
   const toggleHidden = (app: App) => {
     const unhide = hidden.has(app.id);
     void updateConfig((c) => ({ ...c, hidden: unhide ? c.hidden.filter((h) => h !== app.id) : [...c.hidden, app.id] }));
-    showNotice(unhide ? `Unhid ${shortName(app.id)}` : `Hid ${shortName(app.id)} · . shows hidden services`);
+    showNotice(unhide ? `Unhid ${shortName(app.id)}` : `Hid ${shortName(app.id)} · v . shows hidden services`);
   };
   const stop = (apps: App[]) =>
     apps.filter((a) => isActive(runner.state(a.id)) || runner.restartPending(a.id)).forEach((a) => void runner.stopApp(a));
@@ -461,14 +461,14 @@ export function Tui({ project, runner, logs, quit }: Props) {
   };
 
   const viewMenu = [
-    { key: "g", label: "group by", value: view.group, run: () => setView({ group: NEXT_GROUP[view.group] }) },
+    { key: "b", label: "group by", value: view.group, run: () => setView({ group: NEXT_GROUP[view.group] }) },
     { key: "t", label: "sort by", value: SORT_NAMES[view.sort], run: () => setView({ sort: NEXT_SORT[view.sort] }) },
-    { key: "r", label: "running only", value: onOff(view.runningOnly), run: () => setView({ runningOnly: !view.runningOnly }) },
+    { key: "u", label: "running only", value: onOff(view.runningOnly), run: () => setView({ runningOnly: !view.runningOnly }) },
     { key: "w", label: "wrap log lines", value: onOff(view.wrap), run: () => setView({ wrap: !view.wrap }) },
-    { key: "n", label: "desktop notifications", value: onOff(view.notify), run: () => setView({ notify: !view.notify }) },
+    { key: "d", label: "desktop notifications", value: onOff(view.notify), run: () => setView({ notify: !view.notify }) },
     { key: ".", label: "hidden services", value: showHidden ? "shown" : "hidden", run: () => setShowHidden((s) => !s) },
     {
-      key: "l",
+      key: "a",
       label: "restore last session",
       value: onOff(config.restoreLastSession),
       run: () => updateConfig((c) => ({ ...c, restoreLastSession: !c.restoreLastSession })),
@@ -553,6 +553,16 @@ export function Tui({ project, runner, logs, quit }: Props) {
     }
   };
 
+  /** Opens every line in view, not just those on screen, in VS Code. */
+  const openLogs = () => {
+    const all = logs.tail(viewIds, level, Number.MAX_SAFE_INTEGER, 0).lines;
+    if (all.length === 0) return showNotice("No log lines to open");
+    const title = combined ? "combined" : selected?.type === "preset" ? selected.name : selected ? shortName(selected.app.id) : "logs";
+    openInEditor(plainText(all, viewIds.size > 1, shortName), title)
+      .then((file) => showNotice(`Opened ${plural(all.length, "line")} from ${file}`))
+      .catch((error: Error) => showNotice(`Couldn't open the logs: ${error.message}`));
+  };
+
   /** Single-key commands on the main screen. */
   const command = (input: string) => {
     const app = selected && selected.type !== "preset" ? selected.app : null;
@@ -576,6 +586,8 @@ export function Tui({ project, runner, logs, quit }: Props) {
       }
       case "r": return onTargets("Restart", restart);
       case "o": {
+        // The focused pane decides: the list opens the service in the browser, the logs open in VS Code.
+        if (activeFocus === "logs") return openLogs();
         if (!app) return showNotice("Select a service to open");
         const url = urlOf(app, runner);
         if (!url) return showNotice(`No URL known for ${shortName(app.id)}`);
@@ -626,18 +638,6 @@ export function Tui({ project, runner, logs, quit }: Props) {
           .catch((error: Error) => showNotice(`Couldn't copy: ${error.message}`));
         return;
       }
-      case "w":
-        void setView({ wrap: !view.wrap });
-        return showNotice(view.wrap ? "Long log lines are cut off at the edge" : "Long log lines wrap onto the next rows");
-      case "L": {
-        const all = logs.tail(viewIds, level, Number.MAX_SAFE_INTEGER, 0).lines;
-        if (all.length === 0) return showNotice("No log lines to open");
-        const title = combined ? "combined" : selected?.type === "preset" ? selected.name : selected ? shortName(selected.app.id) : "logs";
-        openInEditor(plainText(all, viewIds.size > 1, shortName), title)
-          .then((file) => showNotice(`Opened ${plural(all.length, "line")} from ${file}`))
-          .catch((error: Error) => showNotice(`Couldn't open the logs: ${error.message}`));
-        return;
-      }
       case "v": return setOverlay("view");
       case "?": return setOverlay("help");
       case "/":
@@ -645,9 +645,6 @@ export function Tui({ project, runner, logs, quit }: Props) {
         if (activeFocus === "list") return setFiltering(true);
         setSearch("");
         return setSearchTyping(true);
-      case ".":
-        setShowHidden((s) => !s);
-        return showNotice(showHidden ? "Hidden services are out of the list" : `Showing ${plural(hidden.size, "hidden service")} · m unhides one`);
     }
   };
 
@@ -707,7 +704,7 @@ export function Tui({ project, runner, logs, quit }: Props) {
       byKey(combined ? "Show the selection's logs" : "Show combined logs", "c"),
       byKey("Cycle the log level", "e"),
       byKey("Copy the log lines on screen", "Y"),
-      byKey("Open the logs in VS Code", "L"),
+      { label: "Open the logs in VS Code", hint: "o in the logs", run: openLogs },
       byKey(view.sidebar ? "Hide the service list" : "Show the service list", "z"),
       byKey("Widen the service list", "]"),
       byKey("Narrow the service list", "["),
@@ -863,7 +860,7 @@ export function Tui({ project, runner, logs, quit }: Props) {
   return (
     <Box flexDirection="column" width={columns} height={rows}>
       <Box height={bodyHeight}>
-        {view.sidebar && (
+        {view.sidebar && overlay !== "help" && (
           <Box flexDirection="column" width={sidebarWidth} borderStyle="round" borderColor={border("list")} paddingLeft={1}>
             {filter || filtering ? (
               <Text wrap="truncate-end">
@@ -951,7 +948,6 @@ export function Tui({ project, runner, logs, quit }: Props) {
         prompt={prompt}
         notice={notice}
         filtering={filtering}
-        combined={combined}
         selecting={visual ? selection ? selection.to - selection.from + 1 : 1 : null}
         searching={searchTyping ? { text: search, matches: matches.length } : null}
       />
