@@ -82,7 +82,7 @@ export function Footer(props: {
 
   return (
     <Text dimColor wrap="truncate-end">
-      {`: commands · tab focus · ←→ in/out · s start/stop · r restart · o open · c ${props.combined ? "selected" : "combined"} · e level · v view · / filter · ? keys · q quit`}
+      {`: commands · tab focus · ←→ in/out · s start/stop · r restart · m menu · o open · c ${props.combined ? "selected" : "combined"} · e level · v view · / filter · ? keys · q quit`}
     </Text>
   );
 }
@@ -101,10 +101,7 @@ const KEYS: [string, string][] = [
   ["s on a yellow ●", "stop the process or container holding its port (asks first; the log title names it)"],
   ["o", "open the selected service in the browser"],
   ["p", "pin a service; combined logs show only pinned ones"],
-  ["n", "new preset from everything running"],
-  ["a", "add the selected service to a preset"],
-  ["d", "delete a preset (asks first), or remove a service from it"],
-  ["R", "rename the selected preset"],
+  ["m", "menu for the selection: auto-restart ↻, dotnet watch ◉, hide, presets (new, add, remove, rename, delete)"],
   ["c", "combined logs or the selection's logs"],
   ["e", "log level: all → warnings and errors → errors only"],
   ["shift+↑↓ · V", "select log lines from the highlighted one · or start a selection, then move"],
@@ -115,9 +112,7 @@ const KEYS: [string, string][] = [
   ["z", "hide the list so the logs fill the screen"],
   ["[ · ]", "narrow · widen the list"],
   ["v", "view menu: grouping, sorting, running only, hidden, restore"],
-  [". · H", "show hidden services · hide or unhide the selected one"],
-  ["A", "auto-restart the selected service after a crash, on or off (↻ in the list)"],
-  ["W", "run the selected .NET service under dotnet watch, on or off (◉ in the list); restarts it if running"],
+  [".", "show or leave out hidden services"],
   ["/ · esc", "filter the list, or search the logs when they're focused · clear"],
   ["n · N", "with a log search showing: next older · next newer match"],
   ["q · ctrl+c", "quit (asks if services run) · quit now, twice to force"],
@@ -137,21 +132,21 @@ export function Help() {
   );
 }
 
-export type MenuEntry = { key: string; label: string; value: string };
+export type MenuEntry = { key: string; label: string; value?: string };
 
-/** The view settings, each changed by one key while the menu stays open. */
-export function ViewMenu({ entries }: { entries: MenuEntry[] }) {
+/** A titled list of one-key choices, with each choice's current state beside it where it has one. */
+export function Menu({ title, entries, closeHint }: { title: string; entries: MenuEntry[]; closeHint: string }) {
   const width = Math.max(...entries.map((e) => e.label.length));
   return (
     <Box flexDirection="column">
-      <Text bold>View</Text>
+      <Text bold wrap="truncate-end">{title}</Text>
       {entries.map((e) => (
         <Text key={e.key} wrap="truncate-end">
           <Text color="cyan">{` ${e.key}  `}</Text>
-          {e.label.padEnd(width)}  <Text color="green">{e.value}</Text>
+          {e.label.padEnd(width)}  {e.value && <Text color="green">{e.value}</Text>}
         </Text>
       ))}
-      <Text dimColor>{"\nesc or v closes this"}</Text>
+      <Text dimColor>{"\n" + closeHint}</Text>
     </Box>
   );
 }

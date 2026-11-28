@@ -28,7 +28,8 @@ import {
   type Selectable,
   type TreeStep,
 } from "./sidebar.js";
-import { Footer, Help, Scrollbar, ViewMenu, type Confirm, type Prompt } from "./widgets.js";
+import { selectionMenu } from "./menu.js";
+import { Footer, Help, Menu, Scrollbar, type Confirm, type Prompt } from "./widgets.js";
 
 const COLOURS = ["cyan", "magenta", "yellow", "green", "blue", "red"] as const;
 const MIN_SIDEBAR_WIDTH = 24;
@@ -51,7 +52,7 @@ const NEXT_SORT: Record<Sorting, Sorting> = { recent: "used", used: "name", name
 const SORT_NAMES: Record<Sorting, string> = { recent: "recently used", used: "most used", name: "name", status: "status" };
 
 type Pane = "list" | "logs";
-type Overlay = "help" | "view" | "palette" | null;
+type Overlay = "help" | "view" | "menu" | "palette" | null;
 
 type Props = { project: Project; runner: Runner; logs: LogStore; quit: () => void };
 
@@ -228,7 +229,7 @@ export function Tui({ project, runner, logs, quit }: Props) {
     const onExit = (app: App, code: number | null) => {
       // A restart is about to be announced, and a desktop toast per crash would pile up.
       if (code === 0 || runner.restarts(app)) return;
-      showNotice(`${shortName(app.id)} exited with code ${code} · e for errors · A auto-restarts it after crashes`);
+      showNotice(`${shortName(app.id)} exited with code ${code} · e for errors · m turns on auto-restart`);
       tellDesktop(`${shortName(app.id)} crashed`, `Exited with code ${code}`);
     };
     const onAlreadyRunning = (app: App) => {
@@ -370,7 +371,7 @@ export function Tui({ project, runner, logs, quit }: Props) {
     runner.setRestart(app, on);
     saveSwitch(app, "restart", on);
     showNotice(on
-      ? `Auto-restart on for ${shortName(app.id)} · after a crash it starts again, waiting longer each time · A turns it off`
+      ? `Auto-restart on for ${shortName(app.id)} · after a crash it starts again, waiting longer each time · m turns it off`
       : `Auto-restart off for ${shortName(app.id)}`);
   };
   /** Flips dotnet watch for the app, saves it like auto-restart, and restarts the app in the new mode if it's running. */
@@ -382,7 +383,13 @@ export function Tui({ project, runner, logs, quit }: Props) {
     saveSwitch(app, "watch", on);
     const running = isActive(runner.state(app.id));
     if (running) restart([app]);
-    showNotice(`${on ? "dotnet watch on" : "dotnet watch off"} for ${name}${running ? " · restarting it" : ""} · W turns it ${on ? "off" : "on"}`);
+    showNotice(`${on ? "dotnet watch on" : "dotnet watch off"} for ${name}${running ? " · restarting it" : ""} · m turns it ${on ? "off" : "on"}`);
+  };
+  /** Hides the app from the list, or brings it back, and saves that in .devx.json. */
+  const toggleHidden = (app: App) => {
+    const unhide = hidden.has(app.id);
+    void updateConfig((c) => ({ ...c, hidden: unhide ? c.hidden.filter((h) => h !== app.id) : [...c.hidden, app.id] }));
+    showNotice(unhide ? `Unhid ${shortName(app.id)}` : `Hid ${shortName(app.id)} · . shows hidden services`);
   };
   const stop = (apps: App[]) =>
     apps.filter((a) => isActive(runner.state(a.id)) || runner.restartPending(a.id)).forEach((a) => void runner.stopApp(a));
@@ -394,7 +401,8 @@ export function Tui({ project, runner, logs, quit }: Props) {
       void updateConfig((c) => ({ ...c, presets: { ...c.presets, [name]: ids } }));
       showNotice(`Saved preset ${name} with ${plural(ids.length, "service")}`);
     },
-    create: () =>
+    create: () => {
+      if (runningApps.length === 0) return showNotice("Nothing is running to save as a preset");
       setPrompt({
         label: `New preset from ${plural(runningApps.length, "running service")}: `,
         text: "",
@@ -403,7 +411,8 @@ export function Tui({ project, runner, logs, quit }: Props) {
           if (!(name in config.presets)) return presets.save(name);
           setConfirm({ message: `Replace preset ${name}?`, yes: () => presets.save(name) });
         },
-      }),
+      });
+    },
     addTo: (app: App) =>
       setPrompt({
         label: `Add ${shortName(app.id)} to preset: `,
@@ -422,7 +431,7 @@ export function Tui({ project, runner, logs, quit }: Props) {
       }),
     removeFrom: (preset: string, app: App) => {
       void updateConfig((c) => ({ ...c, presets: { ...c.presets, [preset]: c.presets[preset]!.filter((id) => id !== app.id) } }));
-      showNotice(`Removed ${shortName(app.id)} from ${preset} · a adds it back`);
+      showNotice(`Removed ${shortName(app.id)} from ${preset} · m adds it back`);
     },
     rename: (from: string) =>
       setPrompt({
@@ -465,6 +474,24 @@ export function Tui({ project, runner, logs, quit }: Props) {
       run: () => updateConfig((c) => ({ ...c, restoreLastSession: !c.restoreLastSession })),
     },
   ];
+
+  const menuEntries = overlay === "menu"
+    ? selectionMenu(
+      selected,
+      { restarts: (a) => runner.restarts(a), watches: (a) => runner.watches(a), hidden: (a) => hidden.has(a.id), running: runningApps.length },
+      {
+        toggleRestart,
+        toggleWatch,
+        toggleHidden,
+        addToPreset: presets.addTo,
+        removeFromPreset: presets.removeFrom,
+        renamePreset: presets.rename,
+        deletePreset: presets.delete,
+        newPreset: presets.create,
+      },
+    )
+    : [];
+  const menuTitle = selected?.type === "preset" ? `★ ${selected.name}` : selected ? shortName(selected.app.id) : "";
 
   /** Keys that move within the focused pane. Returns true when it handled the key. */
   const navigate = (input: string, key: Key): boolean => {
@@ -556,19 +583,9 @@ export function Tui({ project, runner, logs, quit }: Props) {
         return showNotice(`Opening ${url}`);
       }
       case "p": return setPinned((p) => togglePins(p, targets));
-      case "n":
-        if (runningApps.length === 0) return showNotice("Nothing is running to save as a preset");
-        return presets.create();
-      case "a":
-        if (!app) return showNotice("Select a service to add to a preset");
-        return presets.addTo(app);
-      case "d":
-        if (selected?.type === "preset") return presets.delete(selected.name);
-        if (selected?.type === "member") return presets.removeFrom(selected.preset, selected.app);
-        return showNotice("d deletes a preset, or removes a service from an expanded preset");
-      case "R":
-        if (selected?.type !== "preset") return showNotice("Select a preset to rename");
-        return presets.rename(selected.name);
+      case "m":
+        if (!selected) return showNotice("Select a service or preset first");
+        return setOverlay("menu");
       case "c":
         setCombined((c) => !c);
         resetLogCursor();
@@ -630,21 +647,7 @@ export function Tui({ project, runner, logs, quit }: Props) {
         return setSearchTyping(true);
       case ".":
         setShowHidden((s) => !s);
-        return showNotice(showHidden ? "Hidden services are out of the list" : `Showing ${plural(hidden.size, "hidden service")} · H unhides`);
-      case "A": {
-        if (!app) return showNotice("Select a service to turn auto-restart on or off");
-        return toggleRestart(app);
-      }
-      case "W": {
-        if (!app) return showNotice("Select a .NET service to turn dotnet watch on or off");
-        return toggleWatch(app);
-      }
-      case "H": {
-        if (!app) return showNotice("Select a service to hide");
-        const unhide = hidden.has(app.id);
-        void updateConfig((c) => ({ ...c, hidden: unhide ? c.hidden.filter((h) => h !== app.id) : [...c.hidden, app.id] }));
-        return showNotice(unhide ? `Unhid ${shortName(app.id)}` : `Hid ${shortName(app.id)} · . shows hidden services`);
-      }
+        return showNotice(showHidden ? "Hidden services are out of the list" : `Showing ${plural(hidden.size, "hidden service")} · m unhides one`);
     }
   };
 
@@ -662,18 +665,19 @@ export function Tui({ project, runner, logs, quit }: Props) {
       const showCommand = { label: `Show ${name}`, hint: "select it and focus its logs", run: () => show(app) };
       const restartCommand = {
         label: `${runner.restarts(app) ? "Turn off" : "Turn on"} auto-restart for ${name}`,
-        hint: "A",
+        hint: "m",
         run: () => toggleRestart(app),
       };
+      const hideCommand = { label: `${hidden.has(app.id) ? "Unhide" : "Hide"} ${name}`, hint: "m", run: () => toggleHidden(app) };
       const watchCommand = app.watchCommand
-        ? [{ label: `${runner.watches(app) ? "Turn off" : "Turn on"} dotnet watch for ${name}`, hint: "W", run: () => toggleWatch(app) }]
+        ? [{ label: `${runner.watches(app) ? "Turn off" : "Turn on"} dotnet watch for ${name}`, hint: "m", run: () => toggleWatch(app) }]
         : [];
       if (!isActive(runner.state(app.id))) {
         const owner = busy.get(app.id);
         const free = owner && stoppable(owner)
           ? [{ label: `Stop ${holderLabel(owner)}, holding :${app.port} for ${name}`, hint: "asks first", run: () => freePort(app) }]
           : [];
-        return [{ label: `Start ${name}`, hint: "s", run: () => void runner.start([app]) }, ...free, showCommand, restartCommand, ...watchCommand];
+        return [{ label: `Start ${name}`, hint: "s", run: () => void runner.start([app]) }, ...free, showCommand, restartCommand, ...watchCommand, hideCommand];
       }
       return [
         { label: `Restart ${name}`, run: () => restart([app]) },
@@ -682,6 +686,7 @@ export function Tui({ project, runner, logs, quit }: Props) {
         showCommand,
         restartCommand,
         ...watchCommand,
+        hideCommand,
       ];
     });
     const presetCommands = Object.entries(config.presets).flatMap(([name, ids]): PaletteCommand[] => {
@@ -693,6 +698,8 @@ export function Tui({ project, runner, logs, quit }: Props) {
           hint: plural(apps.length, "service"),
           run: () => setConfirm({ message: `Stop ${plural(apps.length, "service")} in ${name}?`, yes: () => stop(apps) }),
         },
+        { label: `Rename preset ${name}`, hint: "m", run: () => presets.rename(name) },
+        { label: `Delete preset ${name}`, hint: "m · asks first", run: () => presets.delete(name) },
       ];
     });
     const byKey = (label: string, key: string): PaletteCommand => ({ label, hint: key, run: () => command(key) });
@@ -704,7 +711,7 @@ export function Tui({ project, runner, logs, quit }: Props) {
       byKey(view.sidebar ? "Hide the service list" : "Show the service list", "z"),
       byKey("Widen the service list", "]"),
       byKey("Narrow the service list", "["),
-      byKey("New preset from everything running", "n"),
+      { label: "New preset from everything running", hint: "m", run: presets.create },
       ...viewMenu.map((e) => ({ label: `View: ${e.label}`, hint: `now ${e.value}`, run: () => void e.run() })),
       byKey("Show all keys", "?"),
       byKey("Quit", "q"),
@@ -742,6 +749,14 @@ export function Tui({ project, runner, logs, quit }: Props) {
     }
 
     if (overlay === "help") return setOverlay(null);
+    if (overlay === "menu") {
+      const entry = menuEntries.find((e) => e.key === input);
+      if (entry) {
+        setOverlay(null);
+        entry.run();
+      } else if (key.escape || input === "m" || input === "q") setOverlay(null);
+      return;
+    }
     if (overlay === "view") {
       const entry = viewMenu.find((e) => e.key === input);
       if (entry) void entry.run();
@@ -884,7 +899,9 @@ export function Tui({ project, runner, logs, quit }: Props) {
           {overlay === "help" ? (
             <Help />
           ) : overlay === "view" ? (
-            <ViewMenu entries={viewMenu} />
+            <Menu title="View" entries={viewMenu} closeHint="esc or v closes this" />
+          ) : overlay === "menu" ? (
+            <Menu title={menuTitle} entries={menuEntries} closeHint="a key runs it · esc or m closes this" />
           ) : overlay === "palette" ? (
             <Palette query={paletteQuery} matches={paletteMatches} index={Math.min(paletteIndex, paletteMatches.length - 1)} />
           ) : (
