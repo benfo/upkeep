@@ -16,15 +16,18 @@ const (
 	doubleClickGap = 400 * time.Millisecond
 )
 
-// key is a key press: its name, such as "up", "shift+up", "ctrl+u" or "a", and the text it types, if any.
-type key struct{ name, text string }
+// key is a key press or a paste: its name, such as "up", "shift+up", "ctrl+u" or "a", the text it types, if any,
+// and the message itself, for the text field when one is being typed in.
+type key struct {
+	name, text string
+	msg        tea.Msg
+}
 
 // Text is kept whatever the modifiers: on Windows AltGr reports as Alt, and it types characters such as [ ] @ { }.
-func keyOf(msg tea.KeyPressMsg) key { return key{name: msg.String(), text: msg.Text} }
+func keyOf(msg tea.KeyPressMsg) key { return key{name: msg.String(), text: msg.Text, msg: msg} }
 
 func (k key) up() bool            { return k.name == "up" || k.name == "shift+up" }
 func (k key) down() bool          { return k.name == "down" || k.name == "shift+down" }
-func (k key) erase() bool         { return k.name == "backspace" || k.name == "delete" }
 func (k key) is(text string) bool { return k.text == text }
 
 // handleKey sends the key to whatever has it: an overlay, a question in the footer, typing, or the main screen.
@@ -39,13 +42,11 @@ func (m *Model) handleKey(k key) {
 	}
 
 	f := m.frame()
-	typing := m.prompt != nil || m.confirm != nil || m.list.filtering || m.log.searchTyping
 	switch {
 	case m.overlay == paletteOverlay:
 		m.paletteKey(f, k)
-	case !typing && (k.name == "ctrl+p" || k.is(":")):
-		m.palette.query, m.palette.index = "", 0
-		m.overlay = paletteOverlay
+	case !m.typing() && m.confirm == nil && (k.name == "ctrl+p" || k.is(":")):
+		m.openPalette()
 	case m.overlay == helpOverlay:
 		m.overlay = noOverlay
 	case m.overlay == menuOverlay:
@@ -72,6 +73,30 @@ func (m *Model) handleKey(k key) {
 	}
 }
 
+// typing reports whether a text field has the keys.
+func (m *Model) typing() bool {
+	return m.overlay == paletteOverlay || m.prompt != nil || m.list.filtering || m.log.searchTyping
+}
+
+// typeInto passes the key to the text field, reporting whether its text changed.
+func (m *Model) typeInto(k key) bool {
+	changed, cmd := m.editor.update(k.msg)
+	m.do(cmd)
+	return changed
+}
+
+func (m *Model) openPalette() {
+	m.palette.query, m.palette.index = "", 0
+	m.overlay = paletteOverlay
+	m.editor.edit(&m.palette.query)
+}
+
+// openPrompt asks for text in the footer.
+func (m *Model) openPrompt(p *prompt) {
+	m.prompt = p
+	m.editor.edit(&p.text)
+}
+
 func (m *Model) paletteKey(f frame, k key) {
 	matches := m.paletteMatches(f)
 	switch {
@@ -86,12 +111,10 @@ func (m *Model) paletteKey(f frame, k key) {
 		if len(matches) > 0 {
 			matches[min(m.palette.index, len(matches)-1)].Command.Run()
 		}
-	case k.erase():
-		m.palette.query = dropLast(m.palette.query)
-		m.palette.index = 0
-	case k.text != "":
-		m.palette.query += k.text
-		m.palette.index = 0
+	default:
+		if m.typeInto(k) {
+			m.palette.index = 0
+		}
 	}
 }
 
@@ -150,10 +173,8 @@ func (m *Model) promptKey(k key) {
 			step = -1
 		}
 		p.choice = (p.choice + step + len(p.choices)) % len(p.choices)
-	case k.erase():
-		p.text = dropLast(p.text)
-	case k.text != "":
-		p.text += k.text
+	default:
+		m.typeInto(k)
 	}
 }
 
@@ -169,10 +190,8 @@ func (m *Model) searchKey(f frame, k key) {
 		} else {
 			m.noticef("No log lines match %q", m.log.search)
 		}
-	case k.erase():
-		m.log.search = dropLast(m.log.search)
-	case k.text != "":
-		m.log.search += k.text
+	default:
+		m.typeInto(k)
 	}
 }
 
@@ -187,16 +206,12 @@ func (m *Model) filterKey(f frame, k key) {
 	case k.name == "enter":
 		m.list.filtering = false
 		m.start(f.selected.Targets())
-	case k.erase():
-		if m.list.filter == "" {
-			m.list.filtering = false
-		} else {
-			m.list.filter = dropLast(m.list.filter)
+	case k.name == "backspace" && m.list.filter == "":
+		m.list.filtering = false
+	default:
+		if m.typeInto(k) {
+			m.list.selectedKey = ""
 		}
-		m.list.selectedKey = ""
-	case k.text != "":
-		m.list.filter += k.text
-		m.list.selectedKey = ""
 	}
 }
 
@@ -359,12 +374,4 @@ func (m *Model) handleClick(msg tea.Mouse) {
 	if double {
 		m.start(item.Targets())
 	}
-}
-
-func dropLast(text string) string {
-	runes := []rune(text)
-	if len(runes) == 0 {
-		return text
-	}
-	return string(runes[:len(runes)-1])
 }

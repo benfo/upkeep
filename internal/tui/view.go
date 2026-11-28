@@ -61,8 +61,11 @@ func (m *Model) sidebarContent(f frame) []string {
 	width := f.sidebarWidth - 3
 	var title line
 	if m.list.filter != "" || m.list.filtering {
-		cursor := map[bool]string{true: "█", false: ""}[m.list.filtering]
-		title = line{styled("/ "+m.list.filter+cursor, th.accent), styled(" · "+textfmt.Plural(len(f.selectable), "match", "matches")+" · esc clear", th.dim)}
+		filter := styled(m.list.filter, th.accent)
+		if m.list.filtering {
+			filter = unstyled(m.editor.view(th))
+		}
+		title = line{styled("/ ", th.accent), filter, styled(" · "+textfmt.Plural(len(f.selectable), "match", "matches")+" · esc clear", th.dim)}
 	} else {
 		view := m.config.View
 		heading := map[bool]string{true: "Started by devx", false: "Services"}[view.RunningOnly]
@@ -208,7 +211,7 @@ func (m *Model) menuTitle(f frame) string {
 func (m *Model) paletteLines(f frame) []line {
 	th := m.theme
 	matches := m.paletteMatches(f)
-	lines := []line{{styled(": "+m.palette.query+"█", th.accent), styled("  type to search services and actions · ↑↓ pick · enter run · esc close", th.dim)}}
+	lines := []line{{styled(": ", th.accent), unstyled(m.editor.view(th)), styled("  type to search services and actions · ↑↓ pick · enter run · esc close", th.dim)}}
 	if len(matches) == 0 {
 		return append(lines, nil, line{styled("Nothing matches", th.dim)})
 	}
@@ -410,6 +413,7 @@ func (m *Model) footerState(f frame) footerState {
 		filtering:    m.list.filtering,
 		selecting:    selecting,
 		searching:    m.log.search,
+		field:        m.editor.view(m.theme),
 		searchTyping: m.log.searchTyping,
 	}
 	if m.log.searchTyping {

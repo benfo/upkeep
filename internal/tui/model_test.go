@@ -40,7 +40,7 @@ func (sc *screen) press(keys ...string) *screen {
 	named := map[string]tea.Key{
 		"tab": {Code: tea.KeyTab}, "enter": {Code: tea.KeyEnter}, "esc": {Code: tea.KeyEscape}, "up": {Code: tea.KeyUp},
 		"down": {Code: tea.KeyDown}, "shift+up": {Code: tea.KeyUp, Mod: tea.ModShift}, "backspace": {Code: tea.KeyBackspace},
-		"right": {Code: tea.KeyRight}, "left": {Code: tea.KeyLeft}, "home": {Code: tea.KeyHome}, "ctrl+w": {Code: 'w', Mod: tea.ModCtrl},
+		"right": {Code: tea.KeyRight}, "left": {Code: tea.KeyLeft}, "home": {Code: tea.KeyHome}, "end": {Code: tea.KeyEnd}, "ctrl+w": {Code: 'w', Mod: tea.ModCtrl},
 	}
 	for _, k := range keys {
 		if pressed, ok := named[k]; ok {
@@ -121,7 +121,8 @@ func TestHelpOpensAndAnyKeyClosesIt(t *testing.T) {
 func TestFilteringTheList(t *testing.T) {
 	sc := newScreen(t, allApps...)
 	sc.press("/", "dash")
-	sc.shows("/ dash█ · 1 match")
+	sc.shows("/ dash")
+	sc.shows("· 1 match")
 	sc.lacks("Platform.Api.RS")
 	sc.press("esc")
 	sc.shows("Platform.Api.RS")
@@ -171,7 +172,8 @@ func TestSearchingTheLogsHighlightsAndCountsMatches(t *testing.T) {
 	sc := newScreen(t, web)
 	sc.output(web, "starting", "boom one", "fine", "boom two", "done")
 	sc.press("tab", "/", "boom")
-	sc.shows("/boom█ · 2 matches")
+	sc.shows("/boom")
+	sc.shows("· 2 matches · enter find")
 	sc.press("enter")
 	sc.shows("/boom · 2 of 2 matches")
 	sc.press("N")
@@ -244,5 +246,29 @@ func TestALightBackgroundSwitchesToDeeperColours(t *testing.T) {
 	sc.send(tea.BackgroundColorMsg{Color: color.White})
 	if sc.m.theme.warn.GetForeground() != lightPalette.warn {
 		t.Fatal("still the dark theme on a white background")
+	}
+}
+
+func TestTextFieldsEditInPlaceAndTakePastes(t *testing.T) {
+	sc := newScreen(t, allApps...)
+	sc.press("/", "dah", "left", "s")
+	if sc.m.list.filter != "dash" {
+		t.Fatalf("typing after ← gave %q", sc.m.list.filter)
+	}
+	sc.press("end", "ctrl+w")
+	if sc.m.list.filter != "" {
+		t.Fatalf("ctrl+w left %q", sc.m.list.filter)
+	}
+	sc.send(tea.PasteMsg{Content: "web"})
+	if sc.m.list.filter != "web" {
+		t.Fatalf("paste gave %q", sc.m.list.filter)
+	}
+}
+
+func TestPastingOutsideATextFieldRunsNothing(t *testing.T) {
+	sc := newScreen(t, web)
+	sc.send(tea.PasteMsg{Content: "q"})
+	if sc.m.confirm != nil || sc.m.stopping {
+		t.Fatal("pasted q ran the quit command")
 	}
 }

@@ -33,7 +33,7 @@ func (m *Model) newPreset() {
 		m.showNotice("Nothing is running to save as a preset")
 		return
 	}
-	m.prompt = &prompt{
+	m.openPrompt(&prompt{
 		label: "New preset from " + textfmt.Plural(running, "running service") + ": ",
 		hint: func(name string) string {
 			if m.config.Presets.Has(name) {
@@ -48,7 +48,7 @@ func (m *Model) newPreset() {
 			}
 			m.ask("Replace preset "+name+"?", func() { m.savePreset(name) })
 		},
-	}
+	})
 }
 
 func (m *Model) inPreset(name string, app apps.App) bool {
@@ -65,7 +65,7 @@ func (m *Model) addToPreset(app apps.App) {
 			choices = append(choices, preset)
 		}
 	}
-	m.prompt = &prompt{
+	m.openPrompt(&prompt{
 		label:   "Add " + name + " to preset: ",
 		choices: choices,
 		hint: func(preset string) string {
@@ -91,7 +91,7 @@ func (m *Model) addToPreset(app apps.App) {
 			})
 			m.noticef("Added %s to %s", name, preset)
 		},
-	}
+	})
 }
 
 func (m *Model) removeFromPreset(preset string, app apps.App) {
@@ -103,7 +103,7 @@ func (m *Model) removeFromPreset(preset string, app apps.App) {
 }
 
 func (m *Model) renamePreset(from string) {
-	m.prompt = &prompt{
+	m.openPrompt(&prompt{
 		label: "Rename " + from + " to: ",
 		text:  from,
 		hint: func(name string) string {
@@ -128,7 +128,7 @@ func (m *Model) renamePreset(from string) {
 			m.list.selectedKey = presetKey(name)
 			m.noticef("Renamed %s to %s", from, name)
 		},
-	}
+	})
 }
 
 func (m *Model) deletePreset(name string) {

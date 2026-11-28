@@ -96,9 +96,11 @@ type Model struct {
 		query string
 		index int
 	}
-	list      listState
-	log       logState
-	confirm   *confirm
+	list    listState
+	log     logState
+	confirm *confirm
+	// editor is the text field for whichever of the filter, search, prompt or palette is being typed in.
+	editor    editor
 	prompt    *prompt
 	notice    string
 	noticeSeq int
@@ -187,6 +189,7 @@ func newModel(project *discovery.Project, r *runner.Runner, store *logs.Store) *
 		log:             logState{pinned: map[string]bool{}, anchor: -1, jumpTarget: -1},
 		busy:            map[string]*ports.Owner{},
 		terminalFocused: true,
+		editor:          newEditor(),
 		startedAt:       map[string]time.Time{},
 	}
 }
@@ -205,7 +208,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		m.handleKey(keyOf(msg))
 	case tea.PasteMsg:
-		m.handleKey(key{text: msg.Content})
+		// Pasted text only means something in a text field; elsewhere its characters would run as commands.
+		if m.typing() {
+			m.handleKey(key{msg: msg})
+		}
 	case tea.MouseWheelMsg:
 		m.handleWheel(msg.Mouse())
 	case tea.MouseClickMsg:
@@ -245,6 +251,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.do(m.checkBusy(false))
 	case quitMsg:
 		return m, tea.Quit
+	default:
+		// The text field's own messages, such as text pasted with ctrl+v.
+		if m.typing() {
+			m.typeInto(key{msg: msg})
+		}
 	}
 
 	if m.forced {

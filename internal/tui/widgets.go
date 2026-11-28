@@ -117,8 +117,10 @@ type footerState struct {
 	// selecting is the lines selected in visual mode, or -1 outside it.
 	selecting int
 	// searching is the log search being typed, when searchTyping.
-	searching     string
-	searchTyping  bool
+	searching    string
+	searchTyping bool
+	// field is the text field being typed in, drawn with its cursor.
+	field         string
 	searchMatches int
 }
 
@@ -129,13 +131,13 @@ func footerLine(th theme, f footerState) line {
 	case f.confirm != nil:
 		return line{styled(f.confirm.message+" y/enter yes · any other key cancels", th.warn)}
 	case f.prompt != nil:
-		return promptLine(th, f.prompt)
+		return promptLine(th, f.prompt, f.field)
 	case f.searchTyping:
 		hint := " · enter find · esc cancel"
 		if f.searching != "" {
 			hint = fmt.Sprintf(" · %s · enter find · esc cancel", textfmt.Plural(f.searchMatches, "match", "matches"))
 		}
-		return line{styled("/"+f.searching+"█", th.accent), styled(hint, th.dim)}
+		return line{styled("/", th.accent), unstyled(f.field), styled(hint, th.dim)}
 	case f.selecting >= 0:
 		return line{
 			styled(" VISUAL ", th.badge),
@@ -150,8 +152,9 @@ func footerLine(th theme, f footerState) line {
 	}
 }
 
-func promptLine(th theme, p *prompt) line {
-	l := line{styled(p.label+p.text+"█", th.accent)}
+// promptLine shows the prompt's label and its text field.
+func promptLine(th theme, p *prompt, field string) line {
+	l := line{styled(p.label, th.accent), unstyled(field)}
 	if p.picking() {
 		for i, c := range p.choices {
 			style := plain

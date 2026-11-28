@@ -79,10 +79,12 @@ func (m *Model) command(f frame, input string) {
 		// The focused pane decides: the list filters, the logs search.
 		if f.focus == listPane {
 			m.list.filtering = true
+			m.editor.edit(&m.list.filter)
 			return
 		}
 		m.log.search = ""
 		m.log.searchTyping = true
+		m.editor.edit(&m.log.search)
 	}
 }
 
