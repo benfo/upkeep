@@ -1,0 +1,235 @@
+package tui
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
+
+	"devx/internal/apps"
+	"devx/internal/config"
+	"devx/internal/discovery"
+	"devx/internal/logs"
+	"devx/internal/runner"
+)
+
+// screen is a model drawn at 80x24, driven by key presses as a person would.
+type screen struct {
+	t *testing.T
+	m *Model
+}
+
+func newScreen(t *testing.T, list ...apps.App) *screen {
+	t.Helper()
+	project := &discovery.Project{Root: t.TempDir(), Apps: list, Config: config.Default()}
+	store := logs.NewStore()
+	r := runner.New(runner.Options{})
+	r.Subscribe(store.Handle)
+	sc := &screen{t: t, m: newModel(project, r, store)}
+	sc.send(tea.WindowSizeMsg{Width: 80, Height: 24})
+	return sc
+}
+
+func (sc *screen) send(msg tea.Msg) { sc.m.Update(msg) }
+
+// press types text, or presses a named key such as "tab", "enter", "esc", "up" or "shift+up".
+func (sc *screen) press(keys ...string) *screen {
+	named := map[string]tea.KeyType{
+		"tab": tea.KeyTab, "enter": tea.KeyEnter, "esc": tea.KeyEsc, "up": tea.KeyUp, "down": tea.KeyDown,
+		"shift+up": tea.KeyShiftUp, "backspace": tea.KeyBackspace, "right": tea.KeyRight, "left": tea.KeyLeft,
+	}
+	for _, k := range keys {
+		if kind, ok := named[k]; ok {
+			sc.send(tea.KeyMsg{Type: kind})
+			continue
+		}
+		for _, r := range k {
+			sc.send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		}
+	}
+	return sc
+}
+
+func (sc *screen) text() string { return ansi.Strip(sc.m.View()) }
+
+func (sc *screen) shows(want string) {
+	sc.t.Helper()
+	if !strings.Contains(sc.text(), want) {
+		sc.t.Fatalf("screen lacks %q:\n%s", want, sc.text())
+	}
+}
+
+func (sc *screen) lacks(unwanted string) {
+	sc.t.Helper()
+	if strings.Contains(sc.text(), unwanted) {
+		sc.t.Fatalf("screen shows %q:\n%s", unwanted, sc.text())
+	}
+}
+
+func (sc *screen) output(app apps.App, lines ...string) {
+	for _, l := range lines {
+		sc.m.logs.Handle(runner.Output{App: app, Line: l})
+	}
+}
+
+func TestTheScreenFillsTheTerminalExactly(t *testing.T) {
+	sc := newScreen(t, allApps...)
+	sc.output(rs, strings.Repeat("a very long line ", 20))
+	for _, wrap := range []bool{false, true} {
+		sc.m.config.View.Wrap = wrap
+		rows := strings.Split(sc.m.View(), "\n")
+		if len(rows) != 24 {
+			t.Fatalf("wrap %v: %d rows", wrap, len(rows))
+		}
+		for i, row := range rows {
+			if w := ansi.StringWidth(row); w != 80 {
+				t.Fatalf("wrap %v: row %d is %d wide: %q", wrap, i, w, ansi.Strip(row))
+			}
+		}
+	}
+}
+
+func TestShowsTheSelectedServicesLogs(t *testing.T) {
+	sc := newScreen(t, web, pg)
+	sc.output(web, "web says hi")
+	sc.output(pg, "pg says hi")
+
+	sc.shows("frontend/apps")
+	sc.shows("web says hi")
+	sc.lacks("pg says hi")
+
+	sc.press("j")
+	sc.shows("pg says hi")
+	sc.lacks("web says hi")
+
+	sc.press("c")
+	sc.shows("Combined · all")
+	sc.shows("[web] web says hi")
+	sc.shows("[pg] pg says hi")
+}
+
+func TestHelpOpensAndAnyKeyClosesIt(t *testing.T) {
+	sc := newScreen(t, web)
+	sc.press("?").shows("command palette: every service and action")
+	sc.press("x").lacks("command palette: every service and action")
+}
+
+func TestFilteringTheList(t *testing.T) {
+	sc := newScreen(t, allApps...)
+	sc.press("/", "dash")
+	sc.shows("/ dash█ · 1 match")
+	sc.lacks("Platform.Api.RS")
+	sc.press("esc")
+	sc.shows("Platform.Api.RS")
+}
+
+func TestAddingAServiceToANewPresetSavesIt(t *testing.T) {
+	sc := newScreen(t, web, pg)
+	sc.press("m").shows("add to a preset")
+	sc.press("p", "dev")
+	sc.shows("creates preset dev")
+	sc.press("enter")
+	sc.shows("Added web to dev")
+	sc.shows("★ dev 0/1")
+
+	sc.m.saver.Flush()
+	saved, err := config.Load(sc.m.project.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids, _ := saved.Presets.Get("dev"); !slices.Equal(ids, []string{web.ID}) {
+		t.Fatalf("saved %v", ids)
+	}
+}
+
+func TestPresetsExpandAndCollapseWithTheArrows(t *testing.T) {
+	sc := newScreen(t, web, pg)
+	sc.m.config.Presets.Set("dev", []string{web.ID, pg.ID})
+	sc.press("right").shows("▾ dev")
+	sc.press("right")
+	if key := sc.m.listFrame().selectedKey(); key != "m:dev:"+web.ID {
+		t.Fatalf("selected %q", key)
+	}
+	sc.press("left", "left").shows("★ dev")
+}
+
+func TestThePaletteRunsWhatItFinds(t *testing.T) {
+	sc := newScreen(t, web)
+	sc.press(":", "wrap log")
+	sc.shows("View: wrap log lines")
+	sc.press("enter")
+	if !sc.m.config.View.Wrap {
+		t.Fatal("wrap not turned on")
+	}
+}
+
+func TestSearchingTheLogsHighlightsAndCountsMatches(t *testing.T) {
+	sc := newScreen(t, web)
+	sc.output(web, "starting", "boom one", "fine", "boom two", "done")
+	sc.press("tab", "/", "boom")
+	sc.shows("/boom█ · 2 matches")
+	sc.press("enter")
+	sc.shows("/boom · 2 of 2 matches")
+	sc.press("N")
+	sc.shows("/boom · 1 of 2 matches")
+}
+
+func TestVisualModeSelectsLines(t *testing.T) {
+	sc := newScreen(t, web)
+	sc.output(web, "one", "two", "three", "four")
+	sc.press("tab", "V", "k", "k")
+	sc.shows("VISUAL  3 lines")
+	sc.press("esc")
+	sc.lacks("VISUAL")
+}
+
+func TestQuittingWithNothingRunningStopsAtOnce(t *testing.T) {
+	sc := newScreen(t, web)
+	_, cmd := sc.m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
+	if !sc.m.stopping || cmd == nil {
+		t.Fatal("q didn't start quitting")
+	}
+	sc.shows("Stopping everything devx started")
+}
+
+func TestTheListCanBeHiddenAndResized(t *testing.T) {
+	sc := newScreen(t, web)
+	before := sc.m.frame().sidebarWidth
+	sc.press("]")
+	if sc.m.frame().sidebarWidth != before+sidebarStep {
+		t.Fatal("] didn't widen the list")
+	}
+	sc.press("z")
+	sc.lacks("Services · by folder")
+	sc.press("[").shows("z shows the list first")
+}
+
+func TestTheLogsStartFreshWhenTheSelectionChangesWithoutAKey(t *testing.T) {
+	sc := newScreen(t, web, pg)
+	for range 40 {
+		sc.output(web, "web line")
+	}
+	sc.press("tab", "k", "k", "pgup")
+	if sc.m.log.offset == 0 {
+		t.Fatal("didn't scroll back")
+	}
+
+	// As when a stopped service drops out of the running-only list and the next one is selected.
+	sc.m.list.selectedKey = pg.ID
+	sc.send(redrawMsg{})
+
+	if sc.m.log.offset != 0 || sc.m.log.cursor != 0 {
+		t.Fatalf("offset %d, cursor %d", sc.m.log.offset, sc.m.log.cursor)
+	}
+}
+
+func TestAltGrCharactersCanBeTyped(t *testing.T) {
+	sc := newScreen(t, web)
+	sc.press("/")
+	sc.send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("@"), Alt: true})
+	if sc.m.list.filter != "@" {
+		t.Fatalf("filter %q", sc.m.list.filter)
+	}
+}

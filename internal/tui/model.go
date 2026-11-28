@@ -1,0 +1,426 @@
+// Package tui is devx's full-screen service list and log viewer.
+package tui
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+
+	"devx/internal/apps"
+	"devx/internal/config"
+	"devx/internal/desktop"
+	"devx/internal/discovery"
+	"devx/internal/logs"
+	"devx/internal/ports"
+	"devx/internal/runner"
+	"devx/internal/textfmt"
+)
+
+const (
+	redrawEvery = 100 * time.Millisecond
+	// recheckEvery is how often ports are checked for processes devx didn't start;
+	// dotnet watch and nodemon also swap the server process without devx seeing it.
+	recheckEvery = 3 * time.Second
+	noticeFor    = 4 * time.Second
+	// slowStart is how long a start takes to get a "ready" notification, since you've probably switched away.
+	slowStart = 10 * time.Second
+)
+
+type pane int
+
+const (
+	listPane pane = iota
+	logsPane
+)
+
+type overlay int
+
+const (
+	noOverlay overlay = iota
+	helpOverlay
+	viewOverlay
+	menuOverlay
+	paletteOverlay
+)
+
+// listState is the service list's state that isn't saved.
+type listState struct {
+	filter    string
+	filtering bool
+	// selectedKey is the selected row by identity, so it stays put when sorting or filtering moves rows around.
+	selectedKey string
+	expanded    map[string]bool
+	showHidden  bool
+}
+
+// logState is the log pane's state.
+type logState struct {
+	combined bool
+	pinned   map[string]bool
+	level    logs.Level
+	// offset is how many of the newest lines are scrolled past.
+	offset int
+	// cursor is the highlighted line, counted up from the newest line on screen.
+	cursor int
+	// anchor is where a selection started, as a position among all lines in view (oldest is 0); -1 for none.
+	anchor int
+	// visual is V's mode: the selection grows with plain arrows until it's copied or cancelled.
+	visual bool
+	// search is text searched for in the logs; matches stay highlighted until Esc.
+	search       string
+	searchTyping bool
+	// jumpTarget is a line to highlight once the scroll that brings it on screen is drawn; -1 for none.
+	jumpTarget int
+}
+
+// Model is the whole screen's state. Runner events arrive as messages, so everything runs on Bubble Tea's one goroutine.
+type Model struct {
+	project *discovery.Project
+	runner  *runner.Runner
+	logs    *logs.Store
+	saver   *config.Saver
+	config  config.Config
+	colours map[string]lipgloss.Color
+
+	width, height int
+	focus         pane
+	overlay       overlay
+	palette       struct {
+		query string
+		index int
+	}
+	list      listState
+	log       logState
+	confirm   *confirm
+	prompt    *prompt
+	notice    string
+	noticeSeq int
+	stopping  bool
+	// forced is set by a second Ctrl+C, which quits without waiting for services to stop.
+	forced bool
+
+	// busy holds apps devx isn't running whose port answers anyway, with the process holding it where the OS can say.
+	busy map[string]*ports.Owner
+	// listener is the pid serving the selected app's port: the server itself rather than the dotnet run or npm wrapper.
+	listener struct{ port, pid int }
+	// terminalFocused decides whether to send desktop notifications.
+	terminalFocused bool
+	startedAt       map[string]time.Time
+	lastClick       struct {
+		key string
+		at  time.Time
+	}
+	title   string
+	matches matchCache
+	// drawnSelection is the selected row when the screen was last updated, to notice the selection changing
+	// however it changed: by a key, or by a service stopping and dropping out of the list.
+	drawnSelection string
+
+	// cmds collects what this update wants run, so actions needn't pass commands back up.
+	cmds []tea.Cmd
+}
+
+type (
+	runnerMsg struct{ event runner.Event }
+	redrawMsg struct{}
+	busyMsg   struct {
+		busy      map[string]*ports.Owner
+		scheduled bool
+	}
+	busyTickMsg     struct{}
+	listenerMsg     struct{ port, pid int }
+	listenerTickMsg struct{}
+	noticeMsg       string
+	noticeOverMsg   int
+	// portFreedMsg reports stopping whatever held a port, after which ports are checked again.
+	portFreedMsg string
+	quitMsg      struct{}
+)
+
+// Run shows the screen, starts the initial apps, and returns the exit code when the screen closes.
+func Run(project *discovery.Project, r *runner.Runner, initial []apps.App) int {
+	store := logs.NewStore()
+	r.Subscribe(store.Handle)
+	model := newModel(project, r, store)
+
+	program := tea.NewProgram(model, tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithReportFocus(), tea.WithFPS(30))
+	r.Subscribe(func(event runner.Event) {
+		// Output is read from the store on each redraw; only state changes need the model.
+		if _, isOutput := event.(runner.Output); !isOutput {
+			program.Send(runnerMsg{event})
+		}
+	})
+	go r.Start(initial)
+
+	final, err := program.Run()
+	os.Stdout.WriteString(desktop.TitleSequence(""))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	if final.(*Model).forced {
+		return 130
+	}
+	return 0
+}
+
+func newModel(project *discovery.Project, r *runner.Runner, store *logs.Store) *Model {
+	colours := map[string]lipgloss.Color{}
+	for i, app := range project.Apps {
+		colours[app.ID] = tagStyle[i%len(tagStyle)]
+	}
+	return &Model{
+		project:         project,
+		runner:          r,
+		logs:            store,
+		saver:           config.NewSaver(project.Root),
+		config:          project.Config.Clone(),
+		colours:         colours,
+		list:            listState{expanded: map[string]bool{}},
+		log:             logState{pinned: map[string]bool{}, anchor: -1, jumpTarget: -1},
+		busy:            map[string]*ports.Owner{},
+		terminalFocused: true,
+		startedAt:       map[string]time.Time{},
+	}
+}
+
+func (m *Model) Init() tea.Cmd {
+	return tea.Batch(redraw(), m.checkBusy(true), tea.Tick(recheckEvery, func(time.Time) tea.Msg { return listenerTickMsg{} }))
+}
+
+func redraw() tea.Cmd { return tea.Tick(redrawEvery, func(time.Time) tea.Msg { return redrawMsg{} }) }
+
+func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+	case tea.KeyMsg:
+		m.handleKey(keyOf(msg))
+	case tea.MouseMsg:
+		m.handleMouse(msg)
+	case tea.FocusMsg:
+		m.terminalFocused = true
+	case tea.BlurMsg:
+		m.terminalFocused = false
+	case runnerMsg:
+		m.handleEvent(msg.event)
+	case redrawMsg:
+		// Bursts of log output redraw at most this often.
+		m.do(redraw())
+	case busyMsg:
+		m.busy = msg.busy
+		if msg.scheduled {
+			m.do(tea.Tick(recheckEvery, func(time.Time) tea.Msg { return busyTickMsg{} }))
+		}
+	case busyTickMsg:
+		m.do(m.checkBusy(true))
+	case listenerTickMsg:
+		m.do(m.findListener(m.listener.port), tea.Tick(recheckEvery, func(time.Time) tea.Msg { return listenerTickMsg{} }))
+	case listenerMsg:
+		if msg.port == m.listener.port {
+			m.listener.pid = msg.pid
+		}
+	case noticeMsg:
+		m.showNotice(string(msg))
+	case noticeOverMsg:
+		if int(msg) == m.noticeSeq {
+			m.notice = ""
+		}
+	case portFreedMsg:
+		m.showNotice(string(msg))
+		m.do(m.checkBusy(false))
+	case quitMsg:
+		return m, tea.Quit
+	}
+
+	if m.forced {
+		return m, tea.Quit
+	}
+	m.afterUpdate()
+	cmds := m.cmds
+	m.cmds = nil
+	return m, tea.Batch(cmds...)
+}
+
+// afterUpdate does what follows from the new state: a fresh view of the newly selected service's logs,
+// settling a jump into the logs, the tab's title, and which pid serves the selected service.
+func (m *Model) afterUpdate() {
+	if selected := m.listFrame().selectedKey(); selected != m.drawnSelection {
+		m.drawnSelection = selected
+		if !m.log.combined {
+			m.log.offset = 0
+		}
+		m.resetLogCursor()
+	}
+	m.settleJump()
+
+	if title := m.tabTitle(); title != m.title {
+		m.title = title
+		m.do(tea.SetWindowTitle(title))
+	}
+	if port := m.servingPort(m.frame()); port != m.listener.port {
+		m.listener = struct{ port, pid int }{port, 0}
+		m.do(m.findListener(port))
+	}
+}
+
+// do queues commands to run after this update.
+func (m *Model) do(cmds ...tea.Cmd) { m.cmds = append(m.cmds, cmds...) }
+
+// async runs work off the screen's goroutine, such as starting or stopping apps.
+func async(work func()) { go work() }
+
+// showNotice puts a short message in the footer that clears itself after a few seconds.
+func (m *Model) showNotice(message string) {
+	m.notice = message
+	m.noticeSeq++
+	seq := m.noticeSeq
+	m.do(tea.Tick(noticeFor, func(time.Time) tea.Msg { return noticeOverMsg(seq) }))
+}
+
+func (m *Model) noticef(format string, args ...any) { m.showNotice(fmt.Sprintf(format, args...)) }
+
+// updateConfig changes the settings and saves them to .devx.json.
+func (m *Model) updateConfig(change func(*config.Config)) {
+	change(&m.config)
+	m.saver.Save(m.config)
+}
+
+func (m *Model) setView(change func(*config.View)) {
+	m.updateConfig(func(c *config.Config) { change(&c.View) })
+}
+
+// handleEvent tells you what happened to a service: in the footer, and on the desktop when you're looking elsewhere.
+func (m *Model) handleEvent(event runner.Event) {
+	app := event.Subject()
+	name := app.Short()
+	switch e := event.(type) {
+	case runner.Starting:
+		now := time.Now()
+		m.startedAt[app.ID] = now
+		m.updateConfig(func(c *config.Config) { c.RecordStart(app.ID, now.UnixMilli()) })
+	case runner.Ready:
+		started, ok := m.startedAt[app.ID]
+		if took := time.Since(started); ok && took >= slowStart {
+			detail := fmt.Sprintf("Took %ds", int(took.Round(time.Second).Seconds()))
+			if e.URL != "" {
+				detail += " · " + e.URL
+			}
+			m.tellDesktop(name+" is ready", detail)
+		}
+	case runner.Exited:
+		// A restart is about to be announced, and a desktop toast per crash would pile up.
+		if e.Code == 0 || m.runner.Restarts(app) {
+			return
+		}
+		code := runner.CodeText(e.Code)
+		m.noticef("%s exited with code %s · e for errors · m turns on auto-restart", name, code)
+		m.tellDesktop(name+" crashed", "Exited with code "+code)
+	case runner.AlreadyRunning:
+		port := app.Port
+		m.do(func() tea.Msg {
+			holder, hint := "another process", ""
+			if owner := ports.FindOwners([]int{port})[port]; owner != nil {
+				holder = owner.Describe()
+				if owner.Stoppable() {
+					hint = " · s stops it"
+				}
+			}
+			return noticeMsg(fmt.Sprintf("%s not started: :%d is held by %s%s", name, port, holder, hint))
+		})
+	case runner.Restarting:
+		again := ""
+		if e.Attempt > 1 {
+			again = fmt.Sprintf(" (crash %d in a row)", e.Attempt)
+		}
+		m.noticef("%s crashed · restarting in %s%s · s cancels", name, textfmt.Seconds(e.Delay), again)
+	case runner.GaveUp:
+		m.noticef("%s crashed %d times in a row · not restarting again · e for errors", name, e.Crashes+1)
+		m.tellDesktop(name+" keeps crashing", fmt.Sprintf("Gave up after %d crashes in a row", e.Crashes+1))
+	case runner.Blocked:
+		m.noticef("%s not started: %s", name, e.Reason)
+		m.tellDesktop(name+" didn't start", e.Reason)
+	}
+}
+
+// tellDesktop notifies only when you're looking elsewhere; on screen the notice and dots say it already.
+func (m *Model) tellDesktop(title, message string) {
+	focused := m.terminalFocused
+	if asked, known := desktop.TerminalFocused(); known {
+		focused = asked
+	}
+	if !focused && m.config.View.Notify {
+		desktop.Notify(title, message)
+	}
+}
+
+func (m *Model) tabTitle() string {
+	parts := []string{"devx", filepath.Base(m.project.Root)}
+	up, failed := 0, 0
+	for _, app := range m.project.Apps {
+		state, ok := m.runner.State(app.ID)
+		if ok && state.Active() {
+			up++
+		}
+		if ok && state.Failed() {
+			failed++
+		}
+	}
+	if up > 0 {
+		parts = append(parts, fmt.Sprintf("%d up", up))
+	}
+	if failed > 0 {
+		parts = append(parts, fmt.Sprintf("%d failed", failed))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// checkBusy finds apps devx isn't running whose port answers anyway. Only the scheduled check schedules the next.
+func (m *Model) checkBusy(scheduled bool) tea.Cmd {
+	list, r := m.project.Apps, m.runner
+	return func() tea.Msg {
+		// Probed all at once: a closed port can take the whole probe timeout to answer.
+		open := make([]bool, len(list))
+		var wg sync.WaitGroup
+		for i, app := range list {
+			if app.Port != 0 && !r.Active(app.ID) {
+				wg.Go(func() { open[i] = ports.IsOpen(app.Port) })
+			}
+		}
+		wg.Wait()
+		var taken []apps.App
+		var wanted []int
+		for i, app := range list {
+			if open[i] {
+				taken = append(taken, app)
+				wanted = append(wanted, app.Port)
+			}
+		}
+		owners := ports.FindOwners(wanted)
+		busy := map[string]*ports.Owner{}
+		for _, app := range taken {
+			busy[app.ID] = owners[app.Port]
+		}
+		return busyMsg{busy: busy, scheduled: scheduled}
+	}
+}
+
+// findListener looks up the pid listening on the port, leaving Docker's forwarders out.
+func (m *Model) findListener(port int) tea.Cmd {
+	if port == 0 {
+		return nil
+	}
+	return func() tea.Msg {
+		pid := 0
+		if owner := ports.FindOwners([]int{port})[port]; owner != nil && !owner.Docker {
+			pid = owner.PID
+		}
+		return listenerMsg{port: port, pid: pid}
+	}
+}
