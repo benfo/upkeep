@@ -121,6 +121,30 @@ export const keyOf = (item: Item): string => {
   }
 };
 
+/** What → or ← does to the list, the way a file tree works: right goes deeper, left backs out. */
+export type TreeStep =
+  | { type: "expand"; preset: string }
+  | { type: "collapse"; preset: string }
+  | { type: "select"; key: string }
+  | { type: "focusLogs" }
+  | { type: "none" };
+
+/** → expands a collapsed preset, enters an expanded one, and goes on from a service into its logs. */
+export function stepRight(item: Selectable | undefined): TreeStep {
+  if (!item) return { type: "none" };
+  if (item.type !== "preset") return { type: "focusLogs" };
+  if (!item.expanded) return { type: "expand", preset: item.name };
+  const first = item.apps[0];
+  return first ? { type: "select", key: keyOf({ type: "member", preset: item.name, app: first }) } : { type: "none" };
+}
+
+/** ← collapses an expanded preset and climbs from a member to its preset. */
+export function stepLeft(item: Selectable | undefined): TreeStep {
+  if (item?.type === "preset" && item.expanded) return { type: "collapse", preset: item.name };
+  if (item?.type === "member") return { type: "select", key: keyOf({ type: "preset", name: item.preset, apps: [], expanded: true }) };
+  return { type: "none" };
+}
+
 export const appsOf = (item: Selectable | undefined): App[] =>
   !item ? [] : item.type === "preset" ? item.apps : [item.app];
 

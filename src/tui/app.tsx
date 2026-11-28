@@ -14,7 +14,19 @@ import { fitToHeight, lineAtRow, rowsOf } from "./log-rows.js";
 import { findMatches, matchAtOrBefore, nextMatch, splitOnMatches } from "./log-search.js";
 import { Palette, searchCommands, type PaletteCommand } from "./palette.js";
 import { seconds, type Level, type LogStore } from "./log-store.js";
-import { appsOf, buildItems, holderLabel, keyOf, shortName, SidebarRow, visibleWindow, type Selectable } from "./sidebar.js";
+import {
+  appsOf,
+  buildItems,
+  holderLabel,
+  keyOf,
+  shortName,
+  SidebarRow,
+  stepLeft,
+  stepRight,
+  visibleWindow,
+  type Selectable,
+  type TreeStep,
+} from "./sidebar.js";
 import { Footer, Help, Scrollbar, ViewMenu, type Confirm, type Prompt } from "./widgets.js";
 
 const COLOURS = ["cyan", "magenta", "yellow", "green", "blue", "red"] as const;
@@ -436,8 +448,6 @@ export function Tui({ project, runner, logs, quit }: Props) {
           showNotice(`Deleted preset ${name}`);
         },
       }),
-    toggle: (name: string) =>
-      setExpanded((e) => (e.has(name) ? new Set([...e].filter((n) => n !== name)) : new Set(e).add(name))),
   };
 
   const viewMenu = [
@@ -490,12 +500,29 @@ export function Tui({ project, runner, logs, quit }: Props) {
         setLogCursor(0);
       }
     }
-    else if (key.tab || key.leftArrow || key.rightArrow || input === "h" || input === "l") {
-      if (!view.sidebar) return true;
-      clearSelection();
-      setFocus((f) => (f === "list" ? "logs" : "list"));
+    else if (key.tab) {
+      if (view.sidebar) focusPane(inList ? "logs" : "list");
+    } else if (key.rightArrow || input === "l") {
+      if (inList) takeStep(stepRight(selected));
+    } else if (key.leftArrow || input === "h") {
+      if (!inList) {
+        if (view.sidebar) focusPane("list");
+      } else takeStep(stepLeft(selected));
     } else return false;
     return true;
+  };
+
+  const focusPane = (pane: Pane) => {
+    clearSelection();
+    setFocus(pane);
+  };
+  const takeStep = (step: TreeStep) => {
+    switch (step.type) {
+      case "expand": return setExpanded((e) => new Set(e).add(step.preset));
+      case "collapse": return setExpanded((e) => new Set([...e].filter((n) => n !== step.preset)));
+      case "select": return setSelectedKey(step.key);
+      case "focusLogs": return focusPane("logs");
+    }
   };
 
   /** Single-key commands on the main screen. */
@@ -517,13 +544,6 @@ export function Tui({ project, runner, logs, quit }: Props) {
         return showNotice(`Opening ${url}`);
       }
       case "p": return setPinned((p) => togglePins(p, targets));
-      case " ":
-        if (selected?.type === "preset") return presets.toggle(selected.name);
-        if (selected?.type === "member") {
-          presets.toggle(selected.preset);
-          return setSelectedKey(`p:${selected.preset}`);
-        }
-        return;
       case "n":
         if (runningApps.length === 0) return showNotice("Nothing is running to save as a preset");
         return presets.create();

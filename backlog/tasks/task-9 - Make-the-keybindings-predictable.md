@@ -1,9 +1,11 @@
 ---
 id: TASK-9
 title: Make the keybindings predictable
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-11-28T04:37:31Z'
+updated_date: '2026-11-28T04:42:08Z'
 labels:
   - tui
 dependencies: []

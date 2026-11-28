@@ -4,7 +4,7 @@ import type { DevxConfig } from "../config.js";
 import type { AppState } from "../runner/runner.js";
 import { app, config } from "../testing/fixtures.js";
 import type { App } from "../types.js";
-import { buildItems, type Item, type ListOptions } from "./sidebar.js";
+import { buildItems, stepLeft, stepRight, type Item, type ListOptions, type Selectable } from "./sidebar.js";
 
 const rs = app("dotnet:Platform.Api.RS", "dotnet", "backend/Platform.Api/Platform.Api.RS/Platform.Api.RS.csproj");
 const dashboard = app("dotnet:Platform.Dashboard", "dotnet", "backend/Platform.Api/Platform.Dashboard/Platform.Dashboard.csproj");
@@ -73,5 +73,36 @@ describe("buildItems", () => {
   it("filters presets and services by name, case-insensitively", async () => {
     const items = await list({ presets: { standup: [rs.id], other: [] } }, { filter: "STAND" });
     assert.deepEqual(items, ["# Presets", "* standup"]);
+  });
+});
+
+describe("stepRight and stepLeft", () => {
+  const collapsed: Selectable = { type: "preset", name: "standup", apps: [rs, gateway], expanded: false };
+  const expanded: Selectable = { ...collapsed, expanded: true };
+  const member: Selectable = { type: "member", preset: "standup", app: gateway };
+  const service: Selectable = { type: "app", app: web, label: "web" };
+
+  it("expands a collapsed preset, then enters it at its first member", () => {
+    assert.deepEqual(stepRight(collapsed), { type: "expand", preset: "standup" });
+    assert.deepEqual(stepRight(expanded), { type: "select", key: `m:standup:${rs.id}` });
+  });
+
+  it("goes from a service or member into its logs", () => {
+    assert.deepEqual(stepRight(service), { type: "focusLogs" });
+    assert.deepEqual(stepRight(member), { type: "focusLogs" });
+  });
+
+  it("does nothing to the right of an empty expanded preset", () => {
+    assert.deepEqual(stepRight({ ...collapsed, expanded: true, apps: [] }), { type: "none" });
+  });
+
+  it("collapses an expanded preset and climbs from a member to its preset", () => {
+    assert.deepEqual(stepLeft(expanded), { type: "collapse", preset: "standup" });
+    assert.deepEqual(stepLeft(member), { type: "select", key: "p:standup" });
+  });
+
+  it("does nothing to the left of a collapsed preset or a service", () => {
+    assert.deepEqual(stepLeft(collapsed), { type: "none" });
+    assert.deepEqual(stepLeft(service), { type: "none" });
   });
 });

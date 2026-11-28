@@ -82,14 +82,16 @@ export function Footer(props: {
 
   return (
     <Text dimColor wrap="truncate-end">
-      {`: commands · tab focus · enter start · s stop · r restart · o open · c ${props.combined ? "selected" : "combined"} · e level · v view · / filter · ? keys · q quit`}
+      {`: commands · tab focus · ←→ in/out · enter start · s stop · r restart · o open · c ${props.combined ? "selected" : "combined"} · e level · v view · / filter · ? keys · q quit`}
     </Text>
   );
 }
 
 const KEYS: [string, string][] = [
   [": · ctrl+p", "command palette: search every service and action by name"],
-  ["tab · ←→ · h l · click", "switch focus between the list and the logs"],
+  ["tab · click", "switch focus between the list and the logs"],
+  ["→ · l", "go deeper: expand a preset, enter it, then on into the service's logs"],
+  ["← · h", "back out: from the logs to the list, collapse a preset, member to its preset"],
   ["↑↓ · j k · click", "move in the list, or move the highlighted log line"],
   ["pgup pgdn · ctrl+u/d", "a page · half a page in the focused pane"],
   ["home end · g G", "top · bottom; in the logs, bottom follows new output"],
@@ -99,7 +101,6 @@ const KEYS: [string, string][] = [
   ["s on a yellow ●", "stop the process or container holding its port (asks first; the log title names it)"],
   ["o", "open the selected service in the browser"],
   ["p", "pin a service; combined logs show only pinned ones"],
-  ["space", "expand or collapse a preset"],
   ["n", "new preset from everything running"],
   ["a", "add the selected service to a preset"],
   ["d", "delete a preset (asks first), or remove a service from it"],
