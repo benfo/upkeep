@@ -224,7 +224,7 @@ func TestTheLogsStartFreshWhenTheSelectionChangesWithoutAKey(t *testing.T) {
 
 	// As when a stopped service drops out of the running-only list and the next one is selected.
 	sc.m.list.selectedKey = pg.ID
-	sc.send(redrawMsg{})
+	sc.send(logsChangedMsg{})
 
 	if sc.m.log.offset != 0 || sc.m.log.cursor != 0 {
 		t.Fatalf("offset %d, cursor %d", sc.m.log.offset, sc.m.log.cursor)

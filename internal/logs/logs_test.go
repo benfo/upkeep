@@ -175,3 +175,17 @@ func TestPlainTextDropsColourAndTagsAppsWhenSeveralAreInView(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestSignalsNewLinesOnceForABurst(t *testing.T) {
+	store := storeWith(api, "one", api, "two", api, "three")
+	select {
+	case <-store.Changed():
+	default:
+		t.Fatal("no signal for new lines")
+	}
+	select {
+	case <-store.Changed():
+		t.Fatal("a second signal for the same burst")
+	default:
+	}
+}

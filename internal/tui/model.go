@@ -21,7 +21,8 @@ import (
 )
 
 const (
-	redrawEvery = 100 * time.Millisecond
+	// frameRate is the most redraws a second, however fast log lines arrive.
+	frameRate = 30
 	// recheckEvery is how often ports are checked for processes devx didn't start;
 	// dotnet watch and nodemon also swap the server process without devx seeing it.
 	recheckEvery = 3 * time.Second
@@ -133,8 +134,9 @@ type Model struct {
 
 type (
 	runnerMsg struct{ event runner.Event }
-	redrawMsg struct{}
-	busyMsg   struct {
+	// logsChangedMsg says new log lines arrived.
+	logsChangedMsg struct{}
+	busyMsg        struct {
 		busy      map[string]*ports.Owner
 		scheduled bool
 	}
@@ -154,7 +156,13 @@ func Run(project *discovery.Project, r *runner.Runner, initial []apps.App) int {
 	r.Subscribe(store.Handle)
 	model := newModel(project, r, store)
 
-	program := tea.NewProgram(model, tea.WithFPS(30))
+	program := tea.NewProgram(model, tea.WithFPS(frameRate))
+	go func() {
+		for range store.Changed() {
+			program.Send(logsChangedMsg{})
+			time.Sleep(time.Second / frameRate)
+		}
+	}()
 	r.Subscribe(func(event runner.Event) {
 		// Output is read from the store on each redraw; only state changes need the model.
 		if _, isOutput := event.(runner.Output); !isOutput {
@@ -200,10 +208,8 @@ func newModel(project *discovery.Project, r *runner.Runner, store *logs.Store) *
 
 func (m *Model) Init() tea.Cmd {
 	// The answer picks the theme: the deeper colours suit a light background.
-	return tea.Batch(tea.RequestBackgroundColor, redraw(), m.checkBusy(true), tea.Tick(recheckEvery, func(time.Time) tea.Msg { return listenerTickMsg{} }))
+	return tea.Batch(tea.RequestBackgroundColor, m.checkBusy(true), tea.Tick(recheckEvery, func(time.Time) tea.Msg { return listenerTickMsg{} }))
 }
-
-func redraw() tea.Cmd { return tea.Tick(redrawEvery, func(time.Time) tea.Msg { return redrawMsg{} }) }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
@@ -234,9 +240,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.terminalFocused = false
 	case runnerMsg:
 		m.handleEvent(msg.event)
-	case redrawMsg:
-		// Bursts of log output redraw at most this often.
-		m.do(redraw())
+	case logsChangedMsg:
+		// Nothing to change: the screen redraws from the store.
 	case busyMsg:
 		m.busy = msg.busy
 		if msg.scheduled {

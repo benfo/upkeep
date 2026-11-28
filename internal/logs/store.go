@@ -77,9 +77,13 @@ type Store struct {
 	lines       []Line
 	errorCounts map[string]int
 	version     uint64
+	changed     chan struct{}
 }
 
-func NewStore() *Store { return &Store{errorCounts: map[string]int{}} }
+func NewStore() *Store { return &Store{errorCounts: map[string]int{}, changed: make(chan struct{}, 1)} }
+
+// Changed signals that lines were added since it was last read. Bursts of lines give one signal, not one each.
+func (s *Store) Changed() <-chan struct{} { return s.changed }
 
 // Handle records a runner event; subscribe it to the runner.
 func (s *Store) Handle(event runner.Event) {
@@ -125,6 +129,10 @@ func (s *Store) add(appID, text string, event bool, level Level) {
 		s.errorCounts[appID]++
 	}
 	s.version++
+	select {
+	case s.changed <- struct{}{}:
+	default:
+	}
 }
 
 // ErrorCount is how many error lines the app printed since it last started.
