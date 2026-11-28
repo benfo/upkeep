@@ -1,11 +1,11 @@
 ---
 id: TASK-9
 title: Make the keybindings predictable
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-11-28T04:37:31Z'
-updated_date: '2026-11-28T04:42:08Z'
+updated_date: '2026-11-28T04:53:45Z'
 labels:
   - tui
 dependencies: []
@@ -23,3 +23,15 @@ The keys have grown one feature at a time and no longer follow a pattern you can
 
 This parent tracks the redesign. Each subtask changes one part of it.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+All four subtasks are done:
+- 9.1: → and ← walk the list like a tree (expand, enter, into the logs, and back out); Tab alone switches panes.
+- 9.2: s starts a stopped selection and stops a running one.
+- 9.3: m opens a menu for the selection (auto-restart, dotnet watch, hide, presets); A W H R a d and new-preset n are gone.
+- 9.4: o follows the focused pane (browser, or logs in VS Code); w and . live in the v menu, which moved off clashing letters; help is grouped and fits 80x24; the footer is trimmed.
+
+The only capitals left on the main screen are vim-style variants (G N Y V). 76 tests pass; each subtask was exercised through the real Tui with scripted keys.
+<!-- SECTION:FINAL_SUMMARY:END -->
