@@ -137,7 +137,7 @@ func TestAddingAServiceToANewPresetSavesIt(t *testing.T) {
 	sc.shows("creates preset dev")
 	sc.press("enter")
 	sc.shows("Added web to dev")
-	sc.shows("★ dev 0/1")
+	sc.shows("▸ dev 0/1")
 
 	sc.m.saver.Flush()
 	saved, err := config.Load(sc.m.project.Root)
@@ -157,7 +157,7 @@ func TestPresetsExpandAndCollapseWithTheArrows(t *testing.T) {
 	if key := sc.m.listFrame().selectedKey(); key != "m:dev:"+web.ID {
 		t.Fatalf("selected %q", key)
 	}
-	sc.press("left", "left").shows("★ dev")
+	sc.press("left", "left").shows("▸ dev")
 }
 
 func TestThePaletteRunsWhatItFinds(t *testing.T) {

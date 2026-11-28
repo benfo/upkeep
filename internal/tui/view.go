@@ -111,7 +111,7 @@ func (m *Model) sidebarRow(item *Item, active bool) line {
 				up++
 			}
 		}
-		marker := map[bool]string{true: "▾", false: "★"}[item.Expanded]
+		marker := map[bool]string{true: "▾", false: "▸"}[item.Expanded]
 		return line{pointer, unstyled(" "), styled(marker, th.ok), unstyled(" " + item.Preset + " "), styled(fmt.Sprintf("%d/%d", up, len(item.Apps)), th.dim)}
 	}
 
@@ -181,7 +181,7 @@ func (m *Model) menuTitle(f frame) string {
 	case f.selected == nil:
 		return ""
 	case f.selected.Type == PresetItem:
-		return "★ " + f.selected.Preset
+		return "▸ " + f.selected.Preset
 	default:
 		return f.selected.App.Short()
 	}
@@ -267,7 +267,7 @@ func (m *Model) subject() string {
 	case f.selected == nil:
 		return ""
 	case f.selected.Type == PresetItem:
-		return "★ " + f.selected.Preset
+		return "▸ " + f.selected.Preset
 	default:
 		return f.selected.App.ID
 	}
