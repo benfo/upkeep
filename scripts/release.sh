@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds up for every platform into a folder, one archive each plus checksums.
+# Builds up for every platform into a folder, one archive each plus checksums. Archive names carry no
+# version, so releases/latest/download/<name> always points at the newest.
 # Usage: scripts/release.sh <version> [folder]
 set -euo pipefail
 
@@ -10,7 +11,7 @@ out="$(cd "$out" && pwd)"
 
 for target in windows/amd64 windows/arm64 linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
   os="${target%/*}" arch="${target#*/}"
-  name="upkeep_${version#v}_${os}_${arch}"
+  name="upkeep_${os}_${arch}"
   stage="$(mktemp -d)"
   binary="up"
   [ "$os" = windows ] && binary="up.exe"
@@ -22,7 +23,7 @@ for target in windows/amd64 windows/arm64 linux/amd64 linux/arm64 darwin/amd64 d
   if [ "$os" = windows ]; then
     (cd "$stage" && zip -q "$out/$name.zip" ./*)
   else
-    tar -czf "$out/$name.tar.gz" -C "$stage" .
+    tar -czf "$out/$name.tar.gz" -C "$stage" "$binary" README.md
   fi
   rm -rf "$stage"
 done
