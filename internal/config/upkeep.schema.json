@@ -1,0 +1,115 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": ".upkeep.json",
+  "description": "upkeep's settings for this repo. upkeep reloads the file when you save it.",
+  "type": "object",
+  "additionalProperties": false,
+  "definitions": {
+    "appId": {
+      "type": "string",
+      "description": "A service id, as `up ls` prints it, such as dotnet:Acme.Api, node:web or compose:pg."
+    },
+    "appIds": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/appId" },
+      "uniqueItems": true
+    },
+    "env": {
+      "type": "object",
+      "description": "Environment variables set on the service's process. They win over .env files for Next.js, Vite and most tools.",
+      "additionalProperties": { "type": "string" }
+    }
+  },
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Where editors find this schema. upkeep sets it when you open the file from upkeep."
+    },
+    "presets": {
+      "type": "object",
+      "description": "Named groups of services to start together, in the order the list shows them.",
+      "additionalProperties": { "$ref": "#/definitions/appIds" }
+    },
+    "custom": {
+      "type": "array",
+      "description": "Services upkeep can't find by itself.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "command"],
+        "properties": {
+          "id": { "type": "string", "description": "The service's id and name." },
+          "command": { "type": "string", "description": "One line of shell. $PORT is filled in when port is set." },
+          "cwd": { "type": "string", "description": "The folder to run it in, relative to the repo root." },
+          "port": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "The port it listens on; it counts as ready once this opens." }
+        }
+      }
+    },
+    "overrides": {
+      "type": "object",
+      "description": "Changes to services, by id.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "launchProfile": { "type": "string", "description": "The launchSettings.json profile a .NET service runs with." },
+          "port": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "The port it listens on, over the one upkeep found." },
+          "dependsOn": {
+            "$ref": "#/definitions/appIds",
+            "description": "Services started first and waited for until ready."
+          },
+          "watch": { "type": "boolean", "description": "Run a .NET service under dotnet watch." },
+          "env": { "$ref": "#/definitions/env" },
+          "modes": {
+            "type": "array",
+            "description": "Named ways to run the service, such as against a hosted or a local API. m, then v, cycles through them.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name"],
+              "properties": {
+                "name": { "type": "string", "description": "What the list shows beside the service." },
+                "env": { "$ref": "#/definitions/env" },
+                "dependsOn": {
+                  "$ref": "#/definitions/appIds",
+                  "description": "Services this mode also needs, started first and waited for until ready."
+                }
+              }
+            }
+          },
+          "mode": { "type": "string", "description": "The mode it starts in; the first one when this names none." }
+        }
+      }
+    },
+    "hidden": { "$ref": "#/definitions/appIds", "description": "Services left out of the list." },
+    "lastSession": { "$ref": "#/definitions/appIds", "description": "What was running when upkeep last quit; `up start --last` starts it again." },
+    "restoreLastSession": { "type": "boolean", "description": "Make `up start` also start what was running last time." },
+    "view": {
+      "type": "object",
+      "description": "How the list looks. Settings (,) changes these.",
+      "additionalProperties": false,
+      "properties": {
+        "group": { "enum": ["folder", "kind", "status", "none"] },
+        "sort": { "enum": ["recent", "used", "name", "status"] },
+        "runningOnly": { "type": "boolean" },
+        "sidebar": { "type": "boolean" },
+        "sidebarWidth": { "type": "integer", "minimum": 1 },
+        "wrap": { "type": "boolean" },
+        "timestamps": { "type": "boolean" },
+        "notify": { "type": "boolean" }
+      }
+    },
+    "usage": {
+      "type": "object",
+      "description": "How often and how recently each service was started, for sorting. upkeep keeps this.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "lastStarted": { "type": "integer" },
+          "starts": { "type": "integer" }
+        }
+      }
+    }
+  }
+}
