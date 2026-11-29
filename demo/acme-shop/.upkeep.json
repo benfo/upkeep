@@ -1,0 +1,19 @@
+{
+  "presets": {
+    "shop": ["node:storefront", "procfile:api", "procfile:worker"],
+    "back office": ["node:admin", "procfile:api", "procfile:mailer"]
+  },
+  "custom": [
+    { "id": "docs", "command": "node fake.js docs $PORT", "port": 8100 }
+  ],
+  "overrides": {
+    "node:storefront": {
+      "dependsOn": ["procfile:api"],
+      "modes": [
+        { "name": "local", "env": { "API_URL": "http://localhost:4100" } },
+        { "name": "hosted", "env": { "API_URL": "https://api.example.com" } }
+      ]
+    },
+    "node:admin": { "dependsOn": ["procfile:api"] }
+  }
+}

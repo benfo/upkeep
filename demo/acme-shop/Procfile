@@ -1,0 +1,3 @@
+api: node fake.js api --port 4100
+worker: node fake.js worker
+mailer: node fake.js mail --port 1125

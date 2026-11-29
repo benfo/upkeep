@@ -1,0 +1,8 @@
+{
+  "name": "admin",
+  "private": true,
+  "scripts": {
+    "dev": "node ../fake.js next 3100",
+    "lint": "node ../fake.js task 0 lint"
+  }
+}

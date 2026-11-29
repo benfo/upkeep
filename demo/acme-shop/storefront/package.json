@@ -1,0 +1,10 @@
+{
+  "name": "storefront",
+  "private": true,
+  "scripts": {
+    "dev": "node ../fake.js vite 5180",
+    "build": "node ../fake.js task 0 build",
+    "lint": "node ../fake.js task 0 lint",
+    "test": "node ../fake.js task 0 test"
+  }
+}
