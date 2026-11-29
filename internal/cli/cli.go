@@ -9,7 +9,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const version = "0.3.0"
+// version is set to the release tag when a release is built.
+var version = "dev"
 
 // exitError ends upkeep with a code once the command has said what went wrong itself.
 type exitError struct{ code int }
