@@ -26,7 +26,24 @@ upkeep does that part for you:
 
 ## Install
 
-Download the archive for your system from the [latest release](https://github.com/benfo/upkeep/releases/latest), unpack it, and put `up` (`up.exe` on Windows) in a folder on your PATH. There are builds for Windows, Linux and macOS, on Intel/AMD and ARM.
+**Windows** (PowerShell). Installs to your user folder and adds it to your PATH; open a new terminal afterwards.
+
+```powershell
+$dir = "$env:LOCALAPPDATA\Programs\upkeep"
+irm https://github.com/benfo/upkeep/releases/latest/download/upkeep_windows_amd64.zip -OutFile "$env:TEMP\upkeep.zip"
+Expand-Archive "$env:TEMP\upkeep.zip" $dir -Force
+[Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$dir", "User")
+```
+
+**macOS and Linux**
+
+```sh
+curl -L https://github.com/benfo/upkeep/releases/latest/download/upkeep_darwin_arm64.tar.gz | sudo tar -xz -C /usr/local/bin up
+```
+
+That's the build for Apple silicon. For others, swap `darwin_arm64` for `darwin_amd64` (Intel Mac), `linux_amd64` or `linux_arm64`. On Windows on ARM, use `windows_arm64`.
+
+To update, run the same commands again (on Windows, leave out the last line, which adds the PATH entry). Every build is also on the [releases page](https://github.com/benfo/upkeep/releases/latest), with checksums.
 
 Or build it yourself with Go:
 
