@@ -1,0 +1,90 @@
+# upkeep
+
+Start a project's services from one place and keep an eye on them.
+
+Run `up start` in a repo and upkeep finds what can run there, starts what you pick, and shows every service's status and logs in one terminal screen.
+
+![The service list with a preset running and its combined logs](docs/screenshots/list.png)
+
+## Why
+
+Working on one feature often means running several things at once: a frontend, an API, a worker, a database. That usually takes a terminal tab for each, remembering each one's command and the order they start in, and hunting through the tabs when something breaks.
+
+upkeep does that part for you:
+
+- **Nothing to set up.** It reads the project files you already have, so there's no list of services to write or keep up to date.
+- **One command instead of many.** Start a named group of services, in the right order, each waiting for the ones it depends on.
+- **One place to look.** Every service's status and logs are on one screen, so a crash or an error doesn't go unseen in a tab you weren't watching.
+
+## What it finds
+
+- .NET web projects (`.csproj`)
+- `package.json` `dev` or `start` scripts
+- Docker Compose services
+- Procfile entries
+- Anything else you add under `custom` in `.upkeep.json`
+
+## Install
+
+Download the archive for your system from the [latest release](https://github.com/benfo/upkeep/releases/latest), unpack it, and put `up` (`up.exe` on Windows) in a folder on your PATH. There are builds for Windows, Linux and macOS, on Intel/AMD and ARM.
+
+Or build it yourself with Go:
+
+```sh
+git clone https://github.com/benfo/upkeep
+cd upkeep
+go install ./cmd/up
+```
+
+## Use
+
+```sh
+up ls                  # list the services and presets upkeep found
+up start               # open the service list
+up start web api       # open it and start these services or presets
+up start --last        # also start what was running last time
+up start --mode local  # use a named mode for this run
+up start --watch       # run .NET services under dotnet watch
+```
+
+In the list, `m` opens the menu for the selected service, `,` opens settings and `:` finds any service or action by name.
+
+![The menu for a service](docs/screenshots/menu.png)
+
+![Finding an action by name](docs/screenshots/palette.png)
+
+Without a terminal to draw in, such as in a script, `up start <targets>` prints every service's output as one stream.
+
+## What it does
+
+- **Presets**: named groups of services you start together.
+- **Dependencies**: a service can wait for others to be ready first.
+- **Modes**: named sets of environment variables and dependencies per service, such as running against a local or a hosted API.
+- **Logs**: per service or combined, with level filter, wrapping and timestamps.
+- **Scripts**: run a service's other `package.json` scripts into its log.
+- **Ports**: shows when a port is already taken, and by what, and offers to free it.
+- **Notifications**: tells the desktop when something needs you while you're looking elsewhere.
+
+## Configure
+
+Settings live in `.upkeep.json` at the repo root. upkeep writes most of it for you, and reloads it when you save. Open it from settings (`,` then `f`) to get completion and checking from a schema.
+
+```json
+{
+  "presets": {
+    "backend": ["dotnet:Acme.Api", "compose:pg"]
+  },
+  "custom": [
+    { "id": "docs", "command": "mkdocs serve -a localhost:$PORT", "port": 8000 }
+  ],
+  "overrides": {
+    "node:web": {
+      "dependsOn": ["dotnet:Acme.Api"],
+      "modes": [
+        { "name": "local", "env": { "API_URL": "http://localhost:5000" } },
+        { "name": "hosted", "env": { "API_URL": "https://api.example.com" } }
+      ]
+    }
+  }
+}
+```
