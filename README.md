@@ -62,7 +62,10 @@ up start web api       # open it and start these services or presets
 up start --last        # also start what was running last time
 up start --mode local  # use a named mode for this run
 up start --watch       # run .NET services under dotnet watch
+up init                # make a folder that isn't a git repo a project
 ```
+
+upkeep runs in a project: a git repo, or a folder with an `.upkeep.json`. Anywhere else it stops without looking through the folder, so starting it by mistake in a folder full of projects doesn't list every service in all of them.
 
 In the list, `m` opens the menu for the selected service, `,` opens settings and `:` finds any service or action by name.
 

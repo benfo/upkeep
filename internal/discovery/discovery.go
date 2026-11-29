@@ -66,9 +66,13 @@ func (p *Project) Find(id string) (apps.App, bool) {
 	return apps.App{}, false
 }
 
-// Load finds the repo around cwd, its apps and its .upkeep.json.
+// Load finds the project around cwd, its apps and its .upkeep.json.
+// Outside a project it returns a *project.NoProjectError without looking through the folder.
 func Load(cwd string) (*Project, error) {
-	root := project.FindRoot(cwd)
+	root, err := project.FindRoot(cwd, config.File)
+	if err != nil {
+		return nil, err
+	}
 	files, err := project.ListFiles(root)
 	if err != nil {
 		return nil, err

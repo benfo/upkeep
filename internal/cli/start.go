@@ -27,7 +27,7 @@ func startCommand() *cobra.Command {
 		Short: "Open the service list, starting a preset or app ids straight away if given",
 		Long:  "Open the service list, starting a preset or app ids straight away if given.\nTargets are preset names or app ids (see `up ls`).",
 		RunE: func(cmd *cobra.Command, requested []string) error {
-			project, err := discovery.Load(workingDir())
+			project, err := loadProject()
 			if err != nil {
 				return err
 			}

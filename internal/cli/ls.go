@@ -26,7 +26,7 @@ func lsCommand() *cobra.Command {
 		Short: "List the apps upkeep found and the project's presets",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			project, err := discovery.Load(workingDir())
+			project, err := loadProject()
 			if err != nil {
 				return err
 			}
