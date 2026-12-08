@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -84,6 +85,58 @@ func TestNodeOffersEveryOtherScriptToRunOnItsOwn(t *testing.T) {
 	}
 	if build, _ := found[0].ScriptNamed("build"); !slices.Equal(build.Command, []string{"pnpm", "run", "build"}) {
 		t.Fatalf("build: %v", build.Command)
+	}
+}
+
+func TestNodeRunsWithTheManagerThePackageManagerFieldNames(t *testing.T) {
+	root := repo(t, map[string]string{
+		// The field wins over a lockfile in the same folder, and its version and hash are dropped.
+		"package.json":      `{"name": "root", "packageManager": "pnpm@9.1.0+sha512.abc", "scripts": {"dev": "x"}}`,
+		"package-lock.json": "",
+		// With nothing of its own, a package takes the nearest manager above it.
+		"apps/web/package.json": `{"name": "web", "scripts": {"dev": "x", "build": "x"}}`,
+		// A nearer lockfile beats a field further up.
+		"apps/docs/package.json": `{"name": "docs", "scripts": {"dev": "x"}}`,
+		"apps/docs/yarn.lock":    "",
+		// A nearer field beats one further up.
+		"apps/admin/package.json": `{"name": "admin", "packageManager": "bun@1.2.0", "scripts": {"dev": "x"}}`,
+		// A manager upkeep doesn't know is passed over for the next one up.
+		"apps/odd/package.json": `{"name": "odd", "packageManager": "deno@2.0.0", "scripts": {"dev": "x"}}`,
+	})
+	files := []string{
+		"package.json", "package-lock.json", "apps/web/package.json", "apps/docs/package.json", "apps/docs/yarn.lock",
+		"apps/admin/package.json", "apps/odd/package.json",
+	}
+	got := map[string]string{}
+	for _, app := range (Node{}).Discover(root, files) {
+		got[app.Name] = app.Command[0]
+	}
+	want := map[string]string{"root": "pnpm", "web": "pnpm", "docs": "yarn", "admin": "bun", "odd": "pnpm"}
+	if !maps.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+
+	found := Node{}.Discover(root, []string{"package.json", "apps/web/package.json"})
+	if build, _ := found[1].ScriptNamed("build"); !slices.Equal(build.Command, []string{"pnpm", "run", "build"}) {
+		t.Fatalf("build: %v", build.Command)
+	}
+}
+
+func TestNodeFallsBackToServeThenDevelop(t *testing.T) {
+	root := repo(t, map[string]string{
+		"a/package.json": `{"name": "a", "scripts": {"develop": "x", "serve": "y", "build": "z"}}`,
+		"b/package.json": `{"name": "b", "scripts": {"develop": "x"}}`,
+		"c/package.json": `{"name": "c", "scripts": {"serve": "x", "start": "y"}}`,
+		"d/package.json": `{"name": "d", "scripts": {"watch": "x"}}`,
+	})
+	found := Node{}.Discover(root, []string{"a/package.json", "b/package.json", "c/package.json", "d/package.json"})
+
+	var got []string
+	for _, app := range found {
+		got = append(got, app.Name+" "+app.Command[2])
+	}
+	if want := []string{"a serve", "b develop", "c start"}; !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
 	}
 }
 

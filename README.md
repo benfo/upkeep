@@ -19,7 +19,7 @@ upkeep does that part for you:
 ## What it finds
 
 - .NET web projects (`.csproj`)
-- `package.json` `dev` or `start` scripts
+- `package.json` packages with a `dev`, `start`, `serve` or `develop` script, run with the package manager named by `packageManager` or the lockfile
 - Docker Compose services
 - Procfile entries
 - Anything else you add under `custom` in `.upkeep.json`

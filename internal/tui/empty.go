@@ -35,7 +35,7 @@ func (m *Model) listEmpty() emptyState {
 	case len(m.project.Apps) == 0 && m.config.Presets.Len() == 0:
 		return emptyState{
 			"upkeep found no services here.",
-			"It looks for .csproj web projects, package.json dev or start scripts, compose files and Procfiles. Add others under \"custom\" in .upkeep.json.",
+			"It looks for .csproj web projects, package.json dev, start, serve or develop scripts, compose files and Procfiles. Add others under \"custom\" in .upkeep.json.",
 		}
 	case m.list.filter != "":
 		return emptyState{fmt.Sprintf("No services match %q.", m.list.filter), "esc clears the filter."}

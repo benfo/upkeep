@@ -5,13 +5,14 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"upkeep/internal/apps"
 	"upkeep/internal/jsonc"
 )
 
 // scripts are the package.json scripts that run an app, in order of preference.
-var scripts = []string{"dev", "start"}
+var scripts = []string{"dev", "start", "serve", "develop"}
 
 var lockfiles = []struct{ file, manager string }{
 	{"pnpm-lock.yaml", "pnpm"},
@@ -21,7 +22,18 @@ var lockfiles = []struct{ file, manager string }{
 	{"package-lock.json", "npm"},
 }
 
-// Node finds packages with a dev or start script, run with the package manager their lockfile names.
+// managers are the package managers a packageManager field can name.
+var managers = []string{"npm", "pnpm", "yarn", "bun"}
+
+// manifest is what upkeep reads from a package.json.
+type manifest struct {
+	Name    string            `json:"name"`
+	Scripts map[string]string `json:"scripts"`
+	// PackageManager is the manager the package asks for, such as "pnpm@9.1.0".
+	PackageManager string `json:"packageManager"`
+}
+
+// Node finds packages with a script that runs them, run with the package manager the project uses.
 // Their other scripts are offered to run on their own.
 type Node struct{}
 
@@ -30,15 +42,35 @@ func (Node) Discover(root string, files []string) []apps.App {
 	for _, f := range files {
 		present[f] = true
 	}
-	manifests := matching(files, func(f string) bool { return f == "package.json" || strings.HasSuffix(f, "/package.json") })
+	paths := matching(files, func(f string) bool { return f == "package.json" || strings.HasSuffix(f, "/package.json") })
 
-	return eachFile(manifests, func(manifest string) []apps.App {
-		var pkg struct {
-			Name    string            `json:"name"`
-			Scripts map[string]string `json:"scripts"`
+	// Every manifest is read before any app is made: a package's manager can be named by a manifest above it.
+	manifests := make([]*manifest, len(paths))
+	var wg sync.WaitGroup
+	for i, file := range paths {
+		wg.Go(func() {
+			var pkg manifest
+			if err := jsonc.ReadFile(inRepo(root, file), &pkg); err == nil {
+				manifests[i] = &pkg
+			}
+		})
+	}
+	wg.Wait()
+
+	declared := map[string]string{}
+	for i, pkg := range manifests {
+		if pkg == nil {
+			continue
 		}
-		if err := jsonc.ReadFile(inRepo(root, manifest), &pkg); err != nil {
-			return nil
+		if name, _, _ := strings.Cut(pkg.PackageManager, "@"); slices.Contains(managers, name) {
+			declared[dirOf(paths[i])] = name
+		}
+	}
+
+	var found []apps.App
+	for i, pkg := range manifests {
+		if pkg == nil {
+			continue
 		}
 		script := ""
 		for _, s := range scripts {
@@ -48,11 +80,11 @@ func (Node) Discover(root string, files []string) []apps.App {
 			}
 		}
 		if script == "" {
-			return nil
+			continue
 		}
 
-		dir := dirOf(manifest)
-		manager := packageManager(dir, present)
+		dir := dirOf(paths[i])
+		manager := packageManager(dir, declared, present)
 		var others []apps.Script
 		for s := range pkg.Scripts {
 			if s != script {
@@ -67,21 +99,26 @@ func (Node) Discover(root string, files []string) []apps.App {
 				name = filepath.Base(root)
 			}
 		}
-		return []apps.App{{
+		found = append(found, apps.App{
 			ID:      "node:" + name,
 			Kind:    apps.Node,
 			Name:    name,
-			Source:  manifest,
+			Source:  paths[i],
 			Cwd:     inRepo(root, dir),
 			Command: []string{manager, "run", script},
 			Scripts: others,
-		}}
-	})
+		})
+	}
+	return found
 }
 
-// packageManager is decided by the nearest lockfile at or above the package; npm when there is none.
-func packageManager(dir string, present map[string]bool) string {
+// packageManager is decided by the nearest folder at or above the package that names one: in its package.json's
+// packageManager field, or else by its lockfile. It's npm when none does.
+func packageManager(dir string, declared map[string]string, present map[string]bool) string {
 	for current := dir; ; current = path.Dir(current) {
+		if manager, ok := declared[current]; ok {
+			return manager
+		}
 		for _, lock := range lockfiles {
 			if present[path.Join(current, lock.file)] {
 				return lock.manager
