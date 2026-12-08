@@ -70,6 +70,8 @@ type logState struct {
 	anchor int
 	// visual is V's mode: the selection grows with plain arrows until it's copied or cancelled.
 	visual bool
+	// part is the run of one line selected by dragging along it, instead of whole lines; nil for none.
+	part *linePart
 	// search is text searched for in the logs; matches stay highlighted until Esc.
 	search       string
 	searchTyping bool

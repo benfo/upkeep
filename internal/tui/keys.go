@@ -69,11 +69,12 @@ var keys = struct {
 	nextMatch:  bind("n").help("n N", "next, previous match"),
 	prevMatch:  bind("N"),
 	clear:      bind("esc").help("esc", "clear selection, search"),
-	extendUp:   bind("shift+up").help("shift+↑↓", "select lines, or drag"),
+	// One row for both ways to select lines by key: v then grows the selection with plain ↑↓, as its footer says.
+	extendUp:   bind("shift+up").help("shift+↑↓ v V", "select lines"),
 	extendDown: bind("shift+down"),
-	drag:       bind(),
-	visual:     bind("v", "V").help("v V", "select with ↑↓"),
-	copy:       bind("y").help("y", "copy selected lines"),
+	visual:     bind("v", "V"),
+	drag:       bind().help("drag", "lines, or part of one"),
+	copy:       bind("y").help("y", "copy the selection"),
 	copyScreen: bind("Y").help("Y", "copy the screen"),
 	shift:      bind().help("shift+drag", "terminal's own select"),
 
@@ -109,7 +110,7 @@ var helpColumns = [][]helpSection{
 	{
 		{"Logs", []binding{
 			keys.level, keys.timestamps, keys.find, keys.nextMatch, keys.prevMatch, keys.clear,
-			keys.extendUp, keys.extendDown, keys.drag, keys.visual, keys.copy, keys.copyScreen, keys.shift,
+			keys.extendUp, keys.extendDown, keys.visual, keys.drag, keys.copy, keys.copyScreen, keys.shift,
 		}},
 		{"More", []binding{keys.palette, keys.settings, keys.toggleList, keys.narrow, keys.widen, keys.deleteWord, keys.deleteLine, keys.quit, keys.quitNow}},
 	},

@@ -80,7 +80,7 @@ Without a terminal to draw in, such as in a script, `up start <targets>` prints 
 - **Presets**: named groups of services you start together.
 - **Dependencies**: a service can wait for others to be ready first.
 - **Modes**: named sets of environment variables and dependencies per service, such as running against a local or a hosted API.
-- **Logs**: per service or combined, with level filter, wrapping and timestamps.
+- **Logs**: per service or combined, with level filter, wrapping and timestamps. Copy lines, or drag along a line to copy part of it.
 - **Scripts**: run a service's other `package.json` scripts into its log.
 - **Ports**: shows when a port is already taken, and by what, and offers to free it.
 - **Notifications**: tells the desktop when something needs you while you're looking elsewhere.

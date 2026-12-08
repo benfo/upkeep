@@ -3,6 +3,9 @@ package tui
 import (
 	"net/url"
 	"strconv"
+	"strings"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"upkeep/internal/apps"
 	"upkeep/internal/logs"
@@ -60,12 +63,27 @@ type frame struct {
 	// so a selection holds while it scrolls and new lines arrive.
 	firstOnScreen, lastOnScreen, cursorIndex int
 	selection                                *lineRange
+	// wrap draws a long line on several rows instead of cutting it.
+	wrap bool
+	// logLeft is the screen column of the log lines' first cell.
+	logLeft int
+	// part is the selected run of one line, while that line is on screen.
+	part *linePart
 
 	windowRows  []Item
 	windowStart int
 }
 
 type lineRange struct{ from, to int }
+
+// linePart is a run of one log line, selected by dragging along it.
+type linePart struct {
+	// index is the line's position among all lines in view; line is the line itself, to notice another in its place.
+	index int
+	line  logs.Line
+	// from and to are the first and last cells selected, counted along the line as drawn.
+	from, to int
+}
 
 func (r *lineRange) count() int { return r.to - r.from + 1 }
 
@@ -125,6 +143,9 @@ func (m *Model) frame() frame {
 		sidebar = f.sidebarWidth
 	}
 	f.logWidth = max(columns-sidebar-4, 10)
+	// Past the pane's border and its column of padding.
+	f.logLeft = sidebar + 2
+	f.wrap = view.Wrap
 
 	f.viewIDs = m.viewIDs(f.selected)
 	f.multiApp = len(f.viewIDs) > 1
@@ -146,6 +167,11 @@ func (m *Model) frame() frame {
 	f.cursorIndex = f.lastOnScreen - f.cursorRow
 	if m.log.anchor >= 0 {
 		f.selection = &lineRange{min(m.log.anchor, f.cursorIndex), max(m.log.anchor, f.cursorIndex)}
+	}
+	if part := m.log.part; part != nil && f.selection == nil {
+		if at := part.index - f.firstOnScreen; at >= 0 && at < len(f.lines) && f.lines[at] == part.line {
+			f.part = part
+		}
 	}
 
 	selectedRow := 0
@@ -201,6 +227,47 @@ func (f *frame) tagOf(appID string) string {
 	return "[" + string(name[:min(len(name), maxTagLength)]) + "] "
 }
 
+// drawnText is the line as drawn, without colour: its time and tag, then its text.
+func (f *frame) drawnText(l logs.Line) string { return f.prefixOf(l) + ansi.Strip(l.Text) }
+
+// drawnRows are the rows the line is drawn on: one, or several when wrapping.
+func (f *frame) drawnRows(l logs.Line) []string {
+	text := f.drawnText(l)
+	if !f.wrap {
+		return []string{text}
+	}
+	return strings.Split(ansi.Hardwrap(text, f.logWidth, true), "\n")
+}
+
+// cellAt is the cell of the i-th line on screen under the pointer, counted along the line as drawn.
+// A pointer past either end of a row counts as its nearest cell. It's -1 for a line with nothing drawn.
+func (f *frame) cellAt(i, x, y int) int {
+	row := y - firstRow
+	for _, rows := range f.lineRows[:i] {
+		row -= rows
+	}
+	rows := f.drawnRows(f.lines[i])
+	row = min(max(row, 0), len(rows)-1)
+	before := 0
+	for _, r := range rows[:row] {
+		before += ansi.StringWidth(r)
+	}
+	// A line cut to fit shows only its first cells.
+	width := min(ansi.StringWidth(rows[row]), f.logWidth)
+	if width == 0 {
+		return before - 1
+	}
+	return before + min(max(x-f.logLeft, 0), width-1)
+}
+
+// partOf is the selected part of the i-th line on screen, or nil when it has none.
+func (f *frame) partOf(i int) *linePart {
+	if f.part != nil && f.part.index == f.firstOnScreen+i {
+		return f.part
+	}
+	return nil
+}
+
 // cursorLine is the highlighted line's place among the lines on screen, or -1 with none.
 func (f *frame) cursorLine() int {
 	if len(f.lines) == 0 {
@@ -210,7 +277,11 @@ func (f *frame) cursorLine() int {
 }
 
 // highlighted reports whether the i-th line on screen is selected, or is the cursor's line without a selection.
+// While part of a line is selected, only that part is.
 func (f *frame) highlighted(i int) bool {
+	if f.part != nil {
+		return false
+	}
 	if f.selection != nil {
 		at := f.firstOnScreen + i
 		return at >= f.selection.from && at <= f.selection.to

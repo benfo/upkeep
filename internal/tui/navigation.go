@@ -37,6 +37,7 @@ func (m *Model) moveLogCursor(f frame, by int) {
 func (m *Model) clearSelection() {
 	m.log.anchor = -1
 	m.log.visual = false
+	m.log.part = nil
 }
 
 func (m *Model) resetLogCursor() {

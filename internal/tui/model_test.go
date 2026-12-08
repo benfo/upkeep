@@ -363,6 +363,102 @@ func TestDraggingOverLogLinesSelectsThem(t *testing.T) {
 	}
 }
 
+// reversedOn is what the log pane draws in reverse video on the screen row holding text.
+func (sc *screen) reversedOn(text string) string {
+	sc.t.Helper()
+	_, y := sc.lineOf(text)
+	row := strings.Split(sc.m.View().Content, "\n")[y]
+	// The list's selected row is in reverse too, so only the log pane's half of the row counts.
+	pane := ansi.Cut(row, sc.m.frame().logLeft, 80)
+	var runs strings.Builder
+	for _, found := range regexp.MustCompile(`\x1b\[[0-9;]*\b7m([^\x1b]*)`).FindAllStringSubmatch(pane, -1) {
+		runs.WriteString(found[1])
+	}
+	return runs.String()
+}
+
+func TestDraggingAlongALogLineSelectsPartOfItToCopy(t *testing.T) {
+	sc := newScreen(t, web)
+	sc.output(web, "first", "up at http://localhost:3000 ok", "last")
+	x, y := sc.lineOf("http://localhost:3000")
+	sc.drag(x, y, x+len("http://localhost:3000")-1, y)
+
+	if got := sc.reversedOn("up at"); got != "http://localhost:3000" {
+		t.Fatalf("highlighted %q", got)
+	}
+	if text, what := sc.m.textToCopy(sc.m.frame(), true); text != "http://localhost:3000" || what != "21 characters" {
+		t.Fatalf("copies %q, %s", text, what)
+	}
+
+	// Dragging backwards selects the same way, and esc drops it for the highlighted line.
+	sc.drag(x+3, y, x, y)
+	if text, _ := sc.m.textToCopy(sc.m.frame(), true); text != "http" {
+		t.Fatalf("backwards copies %q", text)
+	}
+	sc.press("esc")
+	if text, _ := sc.m.textToCopy(sc.m.frame(), true); text != "up at http://localhost:3000 ok" {
+		t.Fatalf("after esc copies %q", text)
+	}
+
+	// Leaving the line selects whole lines, as before.
+	sc.send(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	sc.send(tea.MouseMotionMsg{X: x + 4, Y: y, Button: tea.MouseLeft})
+	sc.send(tea.MouseMotionMsg{X: x + 4, Y: y + 1, Button: tea.MouseLeft})
+	if f := sc.m.frame(); f.part != nil || f.selection == nil || f.selection.count() != 2 {
+		t.Fatalf("part %+v, selection %+v", f.part, f.selection)
+	}
+}
+
+func TestAPartOfALineIncludesItsTimeAndTagAndGoesWhenTheCursorMoves(t *testing.T) {
+	sc := newScreen(t, web, pg)
+	sc.output(web, "web says hi")
+	sc.output(pg, "pg says hi")
+	sc.press("c")
+	x, y := sc.lineOf("[web] web says hi")
+	sc.drag(x+1, y, x+8, y)
+	if text, _ := sc.m.textToCopy(sc.m.frame(), true); text != "web] web" {
+		t.Fatalf("copies %q", text)
+	}
+
+	sc.press("k")
+	if sc.m.log.part != nil {
+		t.Fatal("moving the cursor kept the part")
+	}
+}
+
+func TestAPartOfAWrappedOrCutLineFollowsItsRows(t *testing.T) {
+	long := strings.Repeat("0123456789", 12)
+	sc := newScreen(t, web)
+	sc.output(web, long)
+	sc.m.config.View.Wrap = true
+	f := sc.m.frame()
+	x, y := sc.lineOf("0123456789")
+
+	// From the fourth cell of the first row to the third of the second.
+	sc.drag(x+3, y, x+2, y+1)
+	want := long[3 : f.logWidth+3]
+	if text, _ := sc.m.textToCopy(sc.m.frame(), true); text != want {
+		t.Fatalf("wrapped copies %q, want %q", text, want)
+	}
+	rows := strings.Split(sc.m.View().Content, "\n")
+	if first, second := rows[y], rows[y+1]; !strings.Contains(first, "\x1b[7m"+long[3:f.logWidth]) || !strings.Contains(second, "\x1b[7m"+long[f.logWidth:f.logWidth+3]) {
+		t.Fatalf("highlight doesn't follow the rows:\n%q\n%q", first, second)
+	}
+	for i, row := range rows {
+		if w := ansi.StringWidth(row); w != 80 {
+			t.Fatalf("row %d is %d wide", i, w)
+		}
+	}
+
+	// Cut to one row, a drag past its end stops at the last cell shown.
+	sc.press("esc")
+	sc.m.config.View.Wrap = false
+	sc.drag(x+f.logWidth-3, y, 79, y)
+	if text, _ := sc.m.textToCopy(sc.m.frame(), true); text != long[f.logWidth-3:f.logWidth] {
+		t.Fatalf("cut copies %q", text)
+	}
+}
+
 func TestDraggingTheBorderResizesTheListAndSavesIt(t *testing.T) {
 	sc := newScreen(t, web)
 	border := sc.m.frame().sidebarWidth - 1

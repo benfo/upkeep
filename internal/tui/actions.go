@@ -3,8 +3,10 @@ package tui
 import (
 	"fmt"
 	"slices"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"upkeep/internal/apps"
 	"upkeep/internal/config"
@@ -65,6 +67,7 @@ func (m *Model) command(f frame, k key) {
 			return
 		}
 		m.focus = logsPane
+		m.log.part = nil
 		m.log.anchor = f.cursorIndex
 		m.log.visual = true
 	case keys.copy.matches(k), keys.copyScreen.matches(k):
@@ -338,8 +341,29 @@ func (m *Model) openLogs(f frame) {
 
 // copyLines copies the selection or highlighted line with fromCursor, otherwise the whole screen.
 func (m *Model) copyLines(f frame, fromCursor bool) {
+	text, what := m.textToCopy(f, fromCursor)
+	if what == "" {
+		m.showNotice("No log lines on screen to copy")
+		return
+	}
+	// Like vim and tmux, copying ends the selection.
+	m.clearSelection()
+	m.do(func() tea.Msg {
+		if err := desktop.Copy(text); err != nil {
+			return noticeMsg("Couldn't copy: " + err.Error())
+		}
+		return noticeMsg("Copied " + what)
+	})
+}
+
+// textToCopy is what copying takes and how to say how much it was: with fromCursor the selected part of a line,
+// the selected lines or the highlighted line, otherwise the whole screen. what is empty with nothing to copy.
+func (m *Model) textToCopy(f frame, fromCursor bool) (text, what string) {
 	chosen := f.lines
 	switch {
+	case fromCursor && f.part != nil:
+		text = ansi.Cut(f.drawnText(f.part.line), f.part.from, f.part.to+1)
+		return text, textfmt.Plural(utf8.RuneCountInString(text), "character")
 	case fromCursor && f.selection != nil:
 		all := m.logs.All(f.viewIDs, m.log.level)
 		chosen = all[min(max(f.selection.from, 0), len(all)):min(f.selection.to+1, len(all))]
@@ -347,19 +371,10 @@ func (m *Model) copyLines(f frame, fromCursor bool) {
 		chosen = f.lines[f.cursorLine() : f.cursorLine()+1]
 	}
 	if len(chosen) == 0 {
-		m.showNotice("No log lines on screen to copy")
-		return
+		return "", ""
 	}
-	// Like vim and tmux, copying ends the selection.
-	m.clearSelection()
-	text := logs.PlainText(chosen, logs.TextOptions{Stamped: m.config.View.Timestamps, Tagged: f.multiApp, NameOf: apps.ShortName})
-	count := len(chosen)
-	m.do(func() tea.Msg {
-		if err := desktop.Copy(text); err != nil {
-			return noticeMsg("Couldn't copy: " + err.Error())
-		}
-		return noticeMsg("Copied " + textfmt.Plural(count, "line"))
-	})
+	text = logs.PlainText(chosen, logs.TextOptions{Stamped: m.config.View.Timestamps, Tagged: f.multiApp, NameOf: apps.ShortName})
+	return text, textfmt.Plural(len(chosen), "line")
 }
 
 // settingsMenu is comma's menu: how the list and logs look, and how upkeep behaves.

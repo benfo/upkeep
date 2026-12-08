@@ -31,6 +31,8 @@ type drag struct {
 	kind dragKind
 	// from is the log line pressed on, as a position among all lines in view.
 	from int
+	// cell is the cell of that line pressed on, or -1 when the line has nothing drawn.
+	cell int
 }
 
 // handleWheel scrolls whichever pane is under the pointer.
@@ -72,7 +74,7 @@ func (m *Model) handleClick(msg tea.Mouse) {
 		if clicked, ok := logs.LineAtRow(f.lineRows, msg.Y-firstRow); ok {
 			m.log.cursor = len(f.lines) - 1 - clicked
 			m.clearSelection()
-			m.drag = drag{kind: selectingLines, from: f.firstOnScreen + clicked}
+			m.drag = drag{kind: selectingLines, from: f.firstOnScreen + clicked, cell: f.cellAt(clicked, msg.X, msg.Y)}
 		}
 		return
 	}
@@ -96,7 +98,7 @@ func (m *Model) handleClick(msg tea.Mouse) {
 }
 
 // handleMotion follows a drag: the selection grows to the line under the pointer, scrolling past the pane's edges,
-// or the border follows the pointer.
+// or the border follows the pointer. A drag that stays on the line it began on selects part of that line.
 func (m *Model) handleMotion(msg tea.Mouse) {
 	f := m.frame()
 	switch m.drag.kind {
@@ -112,8 +114,18 @@ func (m *Model) handleMotion(msg tea.Mouse) {
 		default:
 			if over, ok := logs.LineAtRow(f.lineRows, row); ok {
 				m.log.cursor = len(f.lines) - 1 - over
+				if f.firstOnScreen+over == m.drag.from && m.drag.cell >= 0 {
+					cell := f.cellAt(over, msg.X, msg.Y)
+					m.log.anchor = -1
+					m.log.part = &linePart{
+						index: m.drag.from, line: f.lines[over],
+						from: min(m.drag.cell, cell), to: max(m.drag.cell, cell),
+					}
+					return
+				}
 			}
 		}
+		m.log.part = nil
 		m.log.anchor = m.drag.from
 	}
 }

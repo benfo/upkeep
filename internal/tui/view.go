@@ -316,6 +316,10 @@ func (m *Model) logLines(f frame, width int) []string {
 	rows := []string{m.logTitle(f).render(width, plain)}
 	var body []string
 	for i, l := range f.lines {
+		if part := f.partOf(i); part != nil {
+			body = append(body, m.partRows(f, l, part)...)
+			continue
+		}
 		body = append(body, m.logRows(f, l, f.focus == logsPane && f.highlighted(i))...)
 	}
 	if len(f.lines) == 0 {
@@ -381,6 +385,24 @@ func (m *Model) logRows(f frame, l logs.Line, highlighted bool) []string {
 		wrapped[i] = pad(row, f.logWidth)
 	}
 	return wrapped
+}
+
+// partRows draws a log line with part of it selected: the part in reverse, the rest in the line's colour.
+// The line's own colours are left out, as they are on a selected line.
+func (m *Model) partRows(f frame, l logs.Line, part *linePart) []string {
+	base := m.theme.level(l.Level)
+	selected := plain.Reverse(true)
+	var rows []string
+	before := 0
+	for _, row := range f.drawnRows(l) {
+		width := ansi.StringWidth(row)
+		from := min(max(part.from-before, 0), width)
+		to := min(max(part.to+1-before, 0), width)
+		drawn := line{unstyled(ansi.Cut(row, 0, from)), styled(ansi.Cut(row, from, to), selected), unstyled(ansi.Cut(row, to, width))}
+		rows = append(rows, drawn.render(f.logWidth, base))
+		before += width
+	}
+	return rows
 }
 
 func (m *Model) colourOf(appID string) color.Color {

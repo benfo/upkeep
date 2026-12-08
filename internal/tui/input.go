@@ -217,7 +217,7 @@ func (m *Model) mainKey(f frame, k key) {
 	switch {
 	case keys.clear.matches(k):
 		switch {
-		case m.log.anchor >= 0:
+		case m.log.anchor >= 0 || m.log.part != nil:
 			m.clearSelection()
 		case m.log.search != "":
 			m.log.search = ""
@@ -263,6 +263,7 @@ func (m *Model) navigate(f frame, k key) bool {
 	extend := !inList && (extendUp || extendDown)
 	// Outside visual mode a plain move in the logs drops the selection.
 	if !inList && !m.log.visual && (up || down || extend) {
+		m.log.part = nil
 		switch {
 		case !extend:
 			m.log.anchor = -1
