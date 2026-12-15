@@ -84,6 +84,7 @@ Without a terminal to draw in, such as in a script, `up start <targets>` prints 
 - **Scripts**: run a service's other `package.json` scripts into its log.
 - **Ports**: shows when a port is already taken, and by what, and offers to free it.
 - **Notifications**: tells the desktop when something needs you while you're looking elsewhere.
+- **No surprise tabs**: dev servers are told not to open the site when they start; `o` opens it when you want it.
 
 ## Configure
 

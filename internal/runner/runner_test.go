@@ -328,6 +328,24 @@ func TestSetsTheAppsEnvironmentWithItsModeOverItsOwn(t *testing.T) {
 	}
 }
 
+func TestTellsDevServersNotToOpenTheBrowserUnlessTheAppSaysOtherwise(t *testing.T) {
+	app := fixtures.Program("web", "env", "BROWSER")
+	r := New(Options{})
+	rec := record(r)
+
+	r.Start([]apps.App{app})
+	if line := next[Output](t, rec).Line; line != "none" {
+		t.Fatalf("by default: got %q", line)
+	}
+	next[Exited](t, rec)
+
+	app.Env = []string{"BROWSER=firefox"}
+	r.Start([]apps.App{app})
+	if line := next[Output](t, rec).Line; line != "firefox" {
+		t.Fatalf("the app's own env: got %q", line)
+	}
+}
+
 func TestStartsOnlyTheChosenModesDependencies(t *testing.T) {
 	port := fixtures.FreePort()
 	api := fixtures.Script("api", "listen", strconv.Itoa(port))

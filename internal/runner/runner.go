@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -359,7 +360,7 @@ func (r *Runner) startOne(app apps.App) {
 	if r.Watches(app) {
 		command = app.WatchCommand
 	}
-	env := app.EnvIn(r.ModeOf(app))
+	env := append(slices.Clone(noBrowser), app.EnvIn(r.ModeOf(app))...)
 	if !app.Kind.Shell() {
 		r.track(app, proc.Command(command, false, app.Cwd, env...))
 		return
@@ -369,6 +370,10 @@ func (r *Runner) startOne(app apps.App) {
 	}
 	r.track(app, proc.Command([]string{withPort(command[0], app.Port)}, true, app.Cwd, env...))
 }
+
+// noBrowser stops dev servers opening the site themselves when they start: BROWSER for Vite and Create React App,
+// the other for dotnet watch. It goes before the app's own env, which can set either back.
+var noBrowser = []string{"BROWSER=none", "DOTNET_WATCH_SUPPRESS_LAUNCH_BROWSER=1"}
 
 // withPort fills in $PORT and ${PORT} before the shell sees the line, because cmd.exe on Windows only expands %PORT%.
 // PORT is set in the environment as well, for programs that read it themselves.
