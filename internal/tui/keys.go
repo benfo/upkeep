@@ -38,6 +38,7 @@ var keys = struct {
 	startStop, start, restart, menu, open, pin, combined        binding
 	level, timestamps, find, nextMatch, prevMatch, clear        binding
 	extendUp, extendDown, visual, copy, copyScreen, drag, shift binding
+	clearLogs                                                   binding
 	palette, settings, toggleList, narrow, widen, help          binding
 	deleteWord, deleteLine, quit, quitNow                       binding
 }{
@@ -74,8 +75,9 @@ var keys = struct {
 	extendDown: bind("shift+down"),
 	visual:     bind("v", "V"),
 	drag:       bind().help("drag", "lines, or part of one"),
-	copy:       bind("y").help("y", "copy the selection"),
-	copyScreen: bind("Y").help("Y", "copy the screen"),
+	copy:       bind("y").help("y Y", "copy selection, screen"),
+	copyScreen: bind("Y"),
+	clearLogs:  bind("ctrl+l").help("ctrl+l", "clear, or to selection"),
 	shift:      bind().help("shift+drag", "terminal's own select"),
 
 	palette:    bind(":", "ctrl+p").help(": ctrl+p", "command palette").footer("commands"),
@@ -110,7 +112,7 @@ var helpColumns = [][]helpSection{
 	{
 		{"Logs", []binding{
 			keys.level, keys.timestamps, keys.find, keys.nextMatch, keys.prevMatch, keys.clear,
-			keys.extendUp, keys.extendDown, keys.visual, keys.drag, keys.copy, keys.copyScreen, keys.shift,
+			keys.extendUp, keys.extendDown, keys.visual, keys.drag, keys.copy, keys.copyScreen, keys.clearLogs, keys.shift,
 		}},
 		{"More", []binding{keys.palette, keys.settings, keys.toggleList, keys.narrow, keys.widen, keys.deleteWord, keys.deleteLine, keys.quit, keys.quitNow}},
 	},

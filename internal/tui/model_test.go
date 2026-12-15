@@ -50,6 +50,7 @@ func (sc *screen) press(keys ...string) *screen {
 		"tab": {Code: tea.KeyTab}, "enter": {Code: tea.KeyEnter}, "esc": {Code: tea.KeyEscape}, "up": {Code: tea.KeyUp},
 		"down": {Code: tea.KeyDown}, "shift+up": {Code: tea.KeyUp, Mod: tea.ModShift}, "backspace": {Code: tea.KeyBackspace},
 		"right": {Code: tea.KeyRight}, "left": {Code: tea.KeyLeft}, "home": {Code: tea.KeyHome}, "end": {Code: tea.KeyEnd}, "ctrl+w": {Code: 'w', Mod: tea.ModCtrl},
+		"ctrl+l": {Code: 'l', Mod: tea.ModCtrl},
 	}
 	for _, k := range keys {
 		if pressed, ok := named[k]; ok {
@@ -342,6 +343,42 @@ func TestTheScreenStillFitsWithAnOverlayOpen(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestClearingTheLogsEmptiesOnlyTheOnesInView(t *testing.T) {
+	sc := newScreen(t, web, pg)
+	sc.output(web, "web one", "web two")
+	sc.output(pg, "pg says hi")
+
+	sc.press("ctrl+l")
+	sc.shows("Cleared 2 lines")
+	sc.lacks("web one")
+	sc.press("ctrl+l").shows("No log lines to clear")
+
+	sc.output(web, "web three")
+	sc.shows("web three")
+	sc.press("j").shows("pg says hi")
+
+	// In combined view every service shown is cleared, here from the palette.
+	sc.press("c", ":", "clear the logs", "enter")
+	sc.shows("Cleared 2 lines")
+	sc.lacks("pg says hi")
+	sc.lacks("web three")
+}
+
+func TestClearingWithLinesSelectedKeepsWhatCameAfterThem(t *testing.T) {
+	sc := newScreen(t, web, pg)
+	sc.output(web, "one", "two", "three", "four", "five")
+	sc.output(pg, "pg says hi")
+
+	// The cursor starts on the newest line: move to four, then select up to three.
+	sc.press("tab", "k", "V", "k", "ctrl+l")
+	sc.shows("Cleared 4 lines")
+	sc.shows("five")
+	for _, gone := range []string{"one", "two", "three", "four", "VISUAL"} {
+		sc.lacks(gone)
+	}
+	sc.press("tab", "j").shows("pg says hi")
 }
 
 func (sc *screen) drag(fromX, fromY, toX, toY int) {

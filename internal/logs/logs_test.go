@@ -96,6 +96,50 @@ func TestCountsErrorsPerAppAndResetsWhenItStartsAgain(t *testing.T) {
 	}
 }
 
+func TestClearDropsOnlyTheGivenAppsLinesAndTheirErrorCount(t *testing.T) {
+	store := storeWith(api, "fail: one", web, "fail: other", api, "two")
+	if removed := store.Clear(map[string]bool{api.ID: true}); removed != 2 {
+		t.Fatalf("removed %d", removed)
+	}
+	all := store.All(map[string]bool{api.ID: true, web.ID: true}, Info)
+	if !slices.Equal(texts(all), []string{"fail: other"}) {
+		t.Fatalf("left %v", texts(all))
+	}
+	if store.ErrorCount(api.ID) != 0 || store.ErrorCount(web.ID) != 1 {
+		t.Fatalf("errors: api %d, web %d", store.ErrorCount(api.ID), store.ErrorCount(web.ID))
+	}
+	if store.Clear(map[string]bool{api.ID: true}) != 0 {
+		t.Fatal("cleared lines from an empty log")
+	}
+}
+
+func TestClearThroughCountsLinesAtTheLevelShownAndDropsOlderOnesOfAnyLevel(t *testing.T) {
+	store := storeWith(api, "info: up", api, "fail: one", web, "fail: other", api, "info: busy", api, "fail: two", api, "fail: three")
+	// With errors only shown, position 1 is "fail: two".
+	if removed := store.ClearThrough(map[string]bool{api.ID: true}, Error, 1); removed != 4 {
+		t.Fatalf("removed %d", removed)
+	}
+	all := store.All(map[string]bool{api.ID: true, web.ID: true}, Info)
+	if !slices.Equal(texts(all), []string{"fail: other", "fail: three"}) {
+		t.Fatalf("left %v", texts(all))
+	}
+	if store.ErrorCount(api.ID) != 1 {
+		t.Fatalf("api errors: %d", store.ErrorCount(api.ID))
+	}
+}
+
+func TestClearingErrorsFromBeforeTheLastStartLeavesTheCountAlone(t *testing.T) {
+	store := storeWith(api, "fail: old")
+	time.Sleep(2 * time.Millisecond)
+	store.Handle(runner.Starting{App: api})
+	store.Handle(runner.Output{App: api, Line: "fail: new"})
+	// Positions: "fail: old", "starting", "fail: new".
+	store.ClearThrough(map[string]bool{api.ID: true}, Info, 0)
+	if store.ErrorCount(api.ID) != 1 {
+		t.Fatalf("got %d", store.ErrorCount(api.ID))
+	}
+}
+
 func line(text string) Line { return Line{AppID: "a", Text: text} }
 
 func TestFindMatchesIgnoresCaseAndColourCodes(t *testing.T) {

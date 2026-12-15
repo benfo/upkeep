@@ -72,6 +72,8 @@ func (m *Model) command(f frame, k key) {
 		m.log.visual = true
 	case keys.copy.matches(k), keys.copyScreen.matches(k):
 		m.copyLines(f, keys.copy.matches(k) && f.focus == logsPane)
+	case keys.clearLogs.matches(k):
+		m.clearLogs(f)
 	case keys.settings.matches(k):
 		m.overlay = settingsOverlay
 	case keys.help.matches(k):
@@ -354,6 +356,25 @@ func (m *Model) copyLines(f frame, fromCursor bool) {
 		}
 		return noticeMsg("Copied " + what)
 	})
+}
+
+// clearLogs empties the logs in view, or with lines selected drops those and everything older.
+func (m *Model) clearLogs(f frame) {
+	removed, left := 0, 0
+	if f.selection != nil {
+		removed = m.logs.ClearThrough(f.viewIDs, m.log.level, f.selection.to)
+		left = max(f.total-f.selection.to-1, 0)
+	} else {
+		removed = m.logs.Clear(f.viewIDs)
+	}
+	if removed == 0 {
+		m.showNotice("No log lines to clear")
+		return
+	}
+	m.resetLogCursor()
+	// The newer lines stay where they were on screen, unless the scroll was past what's left.
+	m.log.offset = min(m.log.offset, max(left-f.logHeight, 0))
+	m.noticef("Cleared %s", textfmt.Plural(removed, "line"))
 }
 
 // textToCopy is what copying takes and how to say how much it was: with fromCursor the selected part of a line,

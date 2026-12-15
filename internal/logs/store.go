@@ -84,13 +84,17 @@ type Store struct {
 	mu          sync.Mutex
 	lines       []Line
 	errorCounts map[string]int
-	version     uint64
-	changed     chan struct{}
+	// started is when each app last started, since errorCounts only counts lines from then on.
+	started map[string]time.Time
+	version uint64
+	changed chan struct{}
 }
 
-func NewStore() *Store { return &Store{errorCounts: map[string]int{}, changed: make(chan struct{}, 1)} }
+func NewStore() *Store {
+	return &Store{errorCounts: map[string]int{}, started: map[string]time.Time{}, changed: make(chan struct{}, 1)}
+}
 
-// Changed signals that lines were added since it was last read. Bursts of lines give one signal, not one each.
+// Changed signals that lines were added or cleared since it was last read. Bursts of lines give one signal, not one each.
 func (s *Store) Changed() <-chan struct{} { return s.changed }
 
 // Handle records a runner event; subscribe it to the runner.
@@ -100,6 +104,7 @@ func (s *Store) Handle(event runner.Event) {
 	case runner.Starting:
 		s.mu.Lock()
 		delete(s.errorCounts, app.ID)
+		s.started[app.ID] = time.Now()
 		s.mu.Unlock()
 		s.add(app.ID, "starting "+app.ID, true, Info)
 	case runner.Output:
@@ -140,11 +145,62 @@ func (s *Store) add(appID, text string, event bool, level Level) {
 	if level == Error {
 		s.errorCounts[appID]++
 	}
+	s.noteChange()
+}
+
+// noteChange marks the lines as changed; the caller holds the lock.
+func (s *Store) noteChange() {
 	s.version++
 	select {
 	case s.changed <- struct{}{}:
 	default:
 	}
+}
+
+// Clear drops every line of the given apps and says how many went.
+func (s *Store) Clear(appIDs map[string]bool) int { return s.clear(appIDs, Info, -1) }
+
+// ClearThrough drops the given apps' lines up to and including the one at index among All's lines,
+// whatever their level, and says how many went.
+func (s *Store) ClearThrough(appIDs map[string]bool, minLevel Level, index int) int {
+	return s.clear(appIDs, minLevel, max(index, 0))
+}
+
+// clear drops the apps' lines through the one at last among those at minLevel or above, or all of them when last is negative.
+func (s *Store) clear(appIDs map[string]bool, minLevel Level, last int) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	end := len(s.lines)
+	if last >= 0 {
+		seen := 0
+		for i, line := range s.lines {
+			if appIDs[line.AppID] && line.Level >= minLevel {
+				if seen == last {
+					end = i + 1
+					break
+				}
+				seen++
+			}
+		}
+	}
+
+	kept := make([]Line, 0, len(s.lines))
+	for i, line := range s.lines {
+		if i >= end || !appIDs[line.AppID] {
+			kept = append(kept, line)
+			continue
+		}
+		// Errors from before the app last started were already left out of its count.
+		if line.Level == Error && s.errorCounts[line.AppID] > 0 && !line.At.Before(s.started[line.AppID]) {
+			s.errorCounts[line.AppID]--
+		}
+	}
+	removed := len(s.lines) - len(kept)
+	if removed > 0 {
+		s.lines = kept
+		s.noteChange()
+	}
+	return removed
 }
 
 // ErrorCount is how many error lines the app printed since it last started.
@@ -154,7 +210,7 @@ func (s *Store) ErrorCount(appID string) int {
 	return s.errorCounts[appID]
 }
 
-// Version changes whenever a line is added, so the screen can tell whether it needs redrawing.
+// Version changes whenever lines are added or cleared, so the screen can tell whether it needs redrawing.
 func (s *Store) Version() uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()

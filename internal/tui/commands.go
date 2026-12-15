@@ -30,6 +30,7 @@ func (m *Model) screenCommands(f frame) []PaletteCommand {
 	commands := []PaletteCommand{
 		byKey("Copy the log lines on screen", keys.copyScreen),
 		{Label: "Open the logs in VS Code", Hint: "o in the logs", Run: func() { m.openLogs(m.frame()) }},
+		byKey("Clear the logs", keys.clearLogs),
 		byKey(sidebar, keys.toggleList),
 		byKey("Widen the service list", keys.widen),
 		byKey("Narrow the service list", keys.narrow),
