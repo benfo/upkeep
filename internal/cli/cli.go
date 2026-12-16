@@ -11,6 +11,7 @@ import (
 	"upkeep/internal/config"
 	"upkeep/internal/discovery"
 	"upkeep/internal/project"
+	"upkeep/internal/update"
 )
 
 // version is set to the release tag when a release is built.
@@ -30,7 +31,10 @@ func Execute() int {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	root.AddCommand(initCommand(), lsCommand(), startCommand())
+	root.AddCommand(initCommand(), lsCommand(), startCommand(), updateCommand())
+	if exe, err := executable(); err == nil {
+		update.RemoveOld(exe)
+	}
 
 	err := root.Execute()
 	var exit exitError
