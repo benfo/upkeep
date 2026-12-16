@@ -82,8 +82,8 @@
       }
     },
     "hidden": { "$ref": "#/definitions/appIds", "description": "Services left out of the list." },
-    "lastSession": { "$ref": "#/definitions/appIds", "description": "What was running when upkeep last quit; `up start --last` starts it again." },
-    "restoreLastSession": { "type": "boolean", "description": "Make `up start` also start what was running last time." },
+    "lastSession": { "$ref": "#/definitions/appIds", "description": "What was running when upkeep last quit; `up --last` starts it again." },
+    "restoreLastSession": { "type": "boolean", "description": "Make `up` and `up start` also start what was running last time." },
     "view": {
       "type": "object",
       "description": "How the list looks. Settings (,) changes these.",

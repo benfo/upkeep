@@ -19,58 +19,75 @@ import (
 	"upkeep/internal/tui"
 )
 
+// startOptions are the flags shared by `up` and `up start`.
+type startOptions struct {
+	watch, last bool
+	mode        string
+}
+
+func (o *startOptions) addFlags(command *cobra.Command) {
+	command.Flags().BoolVarP(&o.watch, "watch", "w", false, "use dotnet watch for .NET apps")
+	command.Flags().BoolVarP(&o.last, "last", "l", false, "also start what was running when upkeep last quit")
+	command.Flags().StringVarP(&o.mode, "mode", "m", "", "use this mode for the services that have it, for this run only (see `up ls`)")
+}
+
 func startCommand() *cobra.Command {
-	var watch, last bool
-	var mode string
+	var options startOptions
 	command := &cobra.Command{
 		Use:   "start [targets...]",
-		Short: "Open the service list, starting a preset or app ids straight away if given",
-		Long:  "Open the service list, starting a preset or app ids straight away if given.\nTargets are preset names or app ids (see `up ls`).",
-		RunE: func(cmd *cobra.Command, requested []string) error {
-			project, err := loadProject()
-			if err != nil {
-				return err
-			}
-			interactive := term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
-
-			targets := slices.Clone(requested)
-			// Apps from the last session may have been removed since, so those are skipped rather than reported.
-			if last || project.Config.RestoreLastSession {
-				for _, id := range project.Config.LastSession {
-					if _, ok := project.Find(id); ok {
-						targets = append(targets, id)
-					}
-				}
-			}
-			if len(targets) == 0 && !interactive {
-				fmt.Fprintln(os.Stderr, "Name a preset or app ids to start. See `up ls`.")
-				return exitError{1}
-			}
-
-			chosen, ok := resolveTargets(project, targets)
-			if !ok {
-				return exitError{1}
-			}
-
-			r := runner.New(runner.Options{Watch: watch, Lookup: project.Find})
-			if mode != "" && !chooseMode(r, chosen, mode) {
-				return exitError{1}
-			}
-			if interactive {
-				if code := tui.Run(project, r, chosen); code != 0 {
-					return exitError{code}
-				}
-				return nil
-			}
-			runPlain(r, chosen)
-			return nil
+		Short: "Open the service list and start a preset or app ids straight away",
+		Long:  "Open the service list and start a preset or app ids straight away.\nTargets are preset names or app ids (see `up ls`). With none, it opens the list as `up` does.",
+		RunE: func(_ *cobra.Command, requested []string) error {
+			return start(options, requested)
 		},
 	}
-	command.Flags().BoolVarP(&watch, "watch", "w", false, "use dotnet watch for .NET apps")
-	command.Flags().BoolVarP(&last, "last", "l", false, "also start what was running when upkeep last quit")
-	command.Flags().StringVarP(&mode, "mode", "m", "", "use this mode for the services that have it, for this run only (see `up ls`)")
+	options.addFlags(command)
 	return command
 }
+
+// start opens the service list with the requested presets and apps started, or without a terminal prints their output.
+func start(options startOptions, requested []string) error {
+	project, err := loadProject()
+	if err != nil {
+		return err
+	}
+	interactive := term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
+
+	targets := slices.Clone(requested)
+	// Apps from the last session may have been removed since, so those are skipped rather than reported.
+	if options.last || project.Config.RestoreLastSession {
+		for _, id := range project.Config.LastSession {
+			if _, ok := project.Find(id); ok {
+				targets = append(targets, id)
+			}
+		}
+	}
+	if len(targets) == 0 && !interactive {
+		fmt.Fprintln(os.Stderr, noTerminalMessage)
+		return exitError{1}
+	}
+
+	chosen, ok := resolveTargets(project, targets)
+	if !ok {
+		return exitError{1}
+	}
+
+	r := runner.New(runner.Options{Watch: options.watch, Lookup: project.Find})
+	if options.mode != "" && !chooseMode(r, chosen, options.mode) {
+		return exitError{1}
+	}
+	if interactive {
+		if code := tui.Run(project, r, chosen); code != 0 {
+			return exitError{code}
+		}
+		return nil
+	}
+	runPlain(r, chosen)
+	return nil
+}
+
+// noTerminalMessage is said when there is nothing to start and no terminal to show the list in, as in a script.
+const noTerminalMessage = "There's no terminal to show the service list in. To start services here, name them: `up start <preset or app ids>`. See `up ls`."
 
 // idleCheck is how often plain mode checks whether everything it started has ended.
 const idleCheck = 200 * time.Millisecond

@@ -80,7 +80,7 @@ type Config struct {
 	Hidden []string `json:"hidden"`
 	// LastSession lists the app ids that were running the last time upkeep quit with something running.
 	LastSession []string `json:"lastSession"`
-	// RestoreLastSession makes a plain `up start` also start LastSession.
+	// RestoreLastSession makes `up` and `up start` also start LastSession.
 	RestoreLastSession bool             `json:"restoreLastSession"`
 	View               View             `json:"view"`
 	Usage              map[string]Usage `json:"usage"`

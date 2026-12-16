@@ -2,7 +2,7 @@
 
 Start a project's services from one place and keep an eye on them.
 
-Run `up start` in a repo and upkeep finds what can run there, starts what you pick, and shows every service's status and logs in one terminal screen.
+Run `up` in a repo and upkeep finds what can run there, starts what you pick, and shows every service's status and logs in one terminal screen.
 
 ![The service list with a preset running and its combined logs](docs/screenshots/list.png)
 
@@ -60,14 +60,16 @@ go install ./cmd/up
 
 ```sh
 up ls                  # list the services and presets upkeep found
-up start               # open the service list
+up                     # open the service list
+up --last              # open it and start what was running last time
+up --watch             # run .NET services under dotnet watch
 up start web api       # open it and start these services or presets
-up start --last        # also start what was running last time
 up start --mode local  # use a named mode for this run
-up start --watch       # run .NET services under dotnet watch
 up init                # make a folder that isn't a git repo a project
 up update              # replace upkeep with the latest release
 ```
+
+`up` alone takes the same flags as `up start` but no names: services and presets are started by name with `up start`, so a preset can be called anything without clashing with a command.
 
 upkeep runs in a project: a git repo, or a folder with an `.upkeep.json`. Anywhere else it stops without looking through the folder, so starting it by mistake in a folder full of projects doesn't list every service in all of them.
 
