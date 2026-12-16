@@ -113,3 +113,14 @@ Settings live in `.upkeep.json` at the repo root. upkeep writes most of it for y
   }
 }
 ```
+
+## Releasing
+
+Push a tag and GitHub Actions does the rest: it runs the tests, and if they pass GoReleaser builds every platform and publishes the release.
+
+```sh
+git tag v0.6.0
+git push origin v0.6.0
+```
+
+To try the build without publishing, run `goreleaser release --snapshot --clean`; the archives land in `dist`.

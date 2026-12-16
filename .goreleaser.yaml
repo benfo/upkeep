@@ -1,0 +1,32 @@
+# Builds up for every platform and publishes a GitHub release. Run by .github/workflows/release.yml on a v* tag.
+# Archive and checksum file names carry no version, so releases/latest/download/<name> always points at the newest;
+# install.sh, install.ps1 and `up update` depend on these names.
+version: 2
+project_name: upkeep
+
+builds:
+  - main: ./cmd/up
+    binary: up
+    env:
+      - CGO_ENABLED=0
+    goos: [windows, linux, darwin]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X upkeep/internal/cli.version={{ .Version }}
+
+archives:
+  - name_template: "upkeep_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  use: github-native
