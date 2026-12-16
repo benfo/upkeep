@@ -35,6 +35,8 @@ func newScreen(t *testing.T, list ...apps.App) *screen {
 	r := runner.New(runner.Options{})
 	r.Subscribe(store.Handle)
 	sc := &screen{t: t, m: newModel(project, r, store)}
+	// Settings are saved in the background; wait for that before the temp folder is removed.
+	t.Cleanup(sc.m.saver.Flush)
 	sc.send(tea.WindowSizeMsg{Width: 80, Height: 24})
 	return sc
 }
