@@ -1,11 +1,11 @@
 ---
 id: TASK-24
 title: Clear the logs
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-08T19:48:04Z'
-updated_date: '2026-12-08T19:51:04Z'
+updated_date: '2026-12-16T16:52:45Z'
 labels:
   - tui
 dependencies: []
@@ -40,4 +40,12 @@ Logs only grow while upkeep runs. After a restart or a fixed bug the old output 
 
 <!-- SECTION:NOTES:BEGIN -->
 ctrl+l clears the logs in view (Store.Clear); with whole lines selected it clears through the newest selected line (Store.ClearThrough), dropping older lines of any level even when a level filter hides them. A part-of-a-line selection counts as no selection. Error counts follow: cleared errors since the app last started come off its count (the store now remembers when each app started). After a partial clear the newer lines stay where they were on screen. Palette: 'Clear the logs'. No confirmation is asked. The help had no spare row at 80x24, so y and Y share one row. README mentions it. Tests: three store tests, two model tests (key, palette, combined view, selection); go test ./... passes. Not yet tried in a real terminal, so whether every terminal passes ctrl+l through is unchecked.
+
+ctrl+l confirmed working in the user's terminal.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+ctrl+l and the palette command 'Clear the logs' empty the logs in view; with whole lines selected they clear those lines and everything older. Other services' logs and error counts stay in step. Store and model tests cover it, go test ./... passes, and the key was confirmed in a real terminal.
+<!-- SECTION:FINAL_SUMMARY:END -->
