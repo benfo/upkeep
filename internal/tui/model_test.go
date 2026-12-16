@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"upkeep/internal/discovery"
 	"upkeep/internal/fixtures"
 	"upkeep/internal/logs"
+	"upkeep/internal/ports"
 	"upkeep/internal/runner"
 )
 
@@ -802,4 +804,80 @@ func (sc *screen) waitFor(want string) {
 			sc.t.Fatalf("screen never showed %q:\n%s", want, sc.text())
 		}
 	}
+}
+
+// composeApp is a compose service as discovery makes it, with the docker compose command its project is asked through.
+func composeApp(id, file string, port int) apps.App {
+	app := fixtures.App(id, apps.Compose, file)
+	app.Port = port
+	app.Command = []string{"docker", "compose", "-f", file, "up", "-d", app.Name}
+	return app
+}
+
+func TestComposeServicesRunningElsewhereAreFoundWithoutAPort(t *testing.T) {
+	worker, mailer := composeApp("compose:worker", "compose.yml", 0), composeApp("compose:mailer", "compose.yml", 0)
+	queue, cache := composeApp("compose:queue", "compose.yml", 5672), composeApp("compose:cache", "compose.yml", 6379)
+	other := composeApp("compose:tools:worker", "tools/compose.yml", 0)
+	list := []apps.App{web, worker, mailer, queue, cache, other}
+
+	forwarder, process, placed := ports.NewOwner(1, "wslrelay.exe"), ports.NewOwner(2, "redis-server"), ports.ContainerOwner(ports.Container{ID: "p", Name: "found-by-port"})
+	busy := map[string]*ports.Owner{queue.ID: &forwarder, cache.ID: &process}
+	asked := map[string]int{}
+	var mu sync.Mutex
+	running := func(compose []string, _ string) map[string]ports.Container {
+		mu.Lock()
+		asked[compose[3]]++
+		mu.Unlock()
+		if compose[3] != "compose.yml" {
+			return nil
+		}
+		return map[string]ports.Container{"worker": {ID: "w", Name: "shop-worker-1"}, "mailer": {ID: "m", Name: "shop-mailer-1"}, "queue": {ID: "q", Name: "shop-queue-1"}, "cache": {ID: "c", Name: "shop-cache-1"}}
+	}
+	addComposeContainers(busy, list, func(id string) bool { return id == mailer.ID }, running)
+
+	if owner := busy[worker.ID]; owner == nil || owner.Describe() != "container shop-worker-1" || !owner.Stoppable() {
+		t.Errorf("worker: got %+v", owner)
+	}
+	if owner := busy[queue.ID]; owner.Describe() != "container shop-queue-1" {
+		t.Errorf("a forwarded port with no container named should take the compose container: got %s", owner.Describe())
+	}
+	if busy[cache.ID] != &process {
+		t.Error("a port held by another process was replaced")
+	}
+	for _, app := range []apps.App{web, mailer, other} {
+		if _, found := busy[app.ID]; found {
+			t.Errorf("%s marked as running elsewhere", app.ID)
+		}
+	}
+	if asked["compose.yml"] != 1 || asked["tools/compose.yml"] != 1 {
+		t.Errorf("each project should be asked once: %v", asked)
+	}
+
+	busy = map[string]*ports.Owner{queue.ID: placed}
+	addComposeContainers(busy, []apps.App{queue}, func(string) bool { return false }, func([]string, string) map[string]ports.Container {
+		t.Error("asked compose about a service a port already placed")
+		return nil
+	})
+}
+
+func TestSStopsAPortlessComposeServiceRunningElsewhereAfterAsking(t *testing.T) {
+	worker := composeApp("compose:worker", "compose.yml", 0)
+	sc := newScreen(t, worker, web)
+	sc.lacks("●")
+	sc.send(busyMsg{busy: map[string]*ports.Owner{worker.ID: ports.ContainerOwner(ports.Container{ID: "w", Name: "shop-worker-1"})}})
+
+	sc.press("j").shows("●")
+	sc.shows("running in container")
+	sc.shows("s stops it, after asking.")
+	sc.send(tea.WindowSizeMsg{Width: 120, Height: 24})
+	sc.shows("compose:worker  running in container shop-worker-1 · s stops it")
+	sc.press(":").press("stop")
+	sc.shows("Stop container shop-worker-1, running worker")
+	sc.press("esc")
+
+	sc.press("s").shows("Stop container shop-worker-1, which runs worker?")
+	if sc.m.runner.Active(worker.ID) {
+		t.Fatal("s started the service")
+	}
+	sc.press("n").lacks("which runs worker?")
 }

@@ -89,6 +89,7 @@ Without a terminal to draw in, such as in a script, `up start <targets>` prints 
 - **Logs**: per service or combined, with level filter, wrapping and timestamps. Copy lines, or drag along a line to copy part of it. Clear them, or everything up to a selected line, with `ctrl+l`.
 - **Scripts**: run a service's other `package.json` scripts into its log.
 - **Ports**: shows when a port is already taken, and by what, and offers to free it.
+- **Leftover containers**: a compose service already running in a container upkeep didn't start shows a yellow dot, and `s` stops it after asking, whether or not it publishes a port.
 - **Notifications**: tells the desktop when something needs you while you're looking elsewhere.
 - **No surprise tabs**: dev servers are told not to open the site when they start; `o` opens it when you want it.
 

@@ -112,7 +112,7 @@ func (m *Model) onTargets(f frame, verb string, action func([]apps.App)) {
 // running reports whether the app runs.
 func (m *Model) running(app apps.App) bool { return m.runner.Active(app.ID) }
 
-// toggleRunning is s: stop the selection if anything in it runs, free a held port, or start it.
+// toggleRunning is s: stop the selection if anything in it runs, stop what runs it outside upkeep, or start it.
 func (m *Model) toggleRunning(f frame) {
 	targets := f.selected.Targets()
 	held := func(app apps.App) bool { _, ok := m.busy[app.ID]; return ok }
@@ -175,7 +175,7 @@ func (m *Model) stopAndQuit() {
 	})
 }
 
-// freePort asks before stopping whatever holds the app's port, since it's a process upkeep didn't start.
+// freePort asks before stopping whatever holds the app's port or runs it in a container, since upkeep didn't start it.
 func (m *Model) freePort(app apps.App) {
 	owner := m.busy[app.ID]
 	name := app.Short()
@@ -187,7 +187,11 @@ func (m *Model) freePort(app apps.App) {
 	default:
 		holder := owner.Describe()
 		stopping := *owner
-		m.ask(fmt.Sprintf("Stop %s, which holds :%d for %s?", holder, app.Port, name), func() {
+		question := fmt.Sprintf("Stop %s, which holds :%d for %s?", holder, app.Port, name)
+		if app.Port == 0 {
+			question = fmt.Sprintf("Stop %s, which runs %s?", holder, name)
+		}
+		m.ask(question, func() {
 			m.noticef("Stopping %s…", holder)
 			m.do(func() tea.Msg {
 				if err := stopping.Stop(); err != nil {

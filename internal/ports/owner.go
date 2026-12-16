@@ -1,10 +1,12 @@
 package ports
 
 import (
+	"encoding/json"
 	"fmt"
 	"os/exec"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -12,8 +14,13 @@ import (
 	"upkeep/internal/proc"
 )
 
-// Container is a Docker container publishing a port.
+// Container is a Docker container publishing a port or running a compose service.
 type Container struct{ ID, Name string }
+
+// ContainerOwner is a container found without a port to go by, as a compose service that publishes none.
+func ContainerOwner(container Container) *Owner {
+	return &Owner{Docker: true, Container: &container}
+}
 
 // Owner is the process listening on a port.
 type Owner struct {
@@ -132,6 +139,40 @@ func ContainersFromDockerPs(output string) map[int]Container {
 		}
 	}
 	return byPort
+}
+
+// ContainersFromComposePs maps each service to its container, from `docker compose ps --format json`.
+// Compose prints one object per line; versions before 2.21 print them all in one array.
+func ContainersFromComposePs(output string) map[string]Container {
+	type row struct{ ID, Name, Service string }
+	byService := map[string]Container{}
+	decoder := json.NewDecoder(strings.NewReader(output))
+	for {
+		var value json.RawMessage
+		if decoder.Decode(&value) != nil {
+			return byService
+		}
+		var rows []row
+		if json.Unmarshal(value, &rows) != nil {
+			rows = make([]row, 1)
+			_ = json.Unmarshal(value, &rows[0])
+		}
+		for _, r := range rows {
+			// A scaled service has several containers; the first is enough to show it runs.
+			if _, seen := byService[r.Service]; !seen && r.ID != "" && r.Service != "" {
+				byService[r.Service] = Container{ID: r.ID, Name: r.Name}
+			}
+		}
+	}
+}
+
+// ComposeContainers finds the running container of each service in a compose project, whoever started it.
+// compose is the docker compose command up to its file, run in dir.
+func ComposeContainers(compose []string, dir string) map[string]Container {
+	command := exec.Command(compose[0], append(slices.Clone(compose[1:]), "ps", "--status", "running", "--format", "json")...)
+	command.Dir = dir
+	out, _ := command.Output()
+	return ContainersFromComposePs(string(out))
 }
 
 // FindOwners finds the process listening on each port. Ports nothing listens on, or that the platform's tools can't place, are left out.

@@ -112,7 +112,8 @@ type Model struct {
 	// forced is set by a second Ctrl+C, which quits without waiting for services to stop.
 	forced bool
 
-	// busy holds apps upkeep isn't running whose port answers anyway, with the process holding it where the OS can say.
+	// busy holds apps upkeep isn't running that run anyway: their port answers, or their compose service is up.
+	// Each has the process or container behind it where the OS or Docker can say.
 	busy map[string]*ports.Owner
 	// listener is the pid serving the selected app's port: the server itself rather than the dotnet run or npm wrapper.
 	listener struct{ port, pid int }
@@ -413,7 +414,7 @@ func (m *Model) tellDesktop(title, message string) {
 	}
 }
 
-// checkBusy finds apps upkeep isn't running whose port answers anyway. Only the scheduled check schedules the next.
+// checkBusy finds apps upkeep isn't running that run anyway. Only the scheduled check schedules the next.
 func (m *Model) checkBusy(scheduled bool) tea.Cmd {
 	list, r := m.project.Apps, m.runner
 	return func() tea.Msg {
@@ -439,7 +440,45 @@ func (m *Model) checkBusy(scheduled bool) tea.Cmd {
 		for _, app := range taken {
 			busy[app.ID] = owners[app.Port]
 		}
+		addComposeContainers(busy, list, r.Active, ports.ComposeContainers)
 		return busyMsg{busy: busy, scheduled: scheduled}
+	}
+}
+
+// addComposeContainers marks the compose services running in containers upkeep didn't start. Ports find most of them,
+// but a service needn't publish one, so each compose project is asked which of its services run.
+func addComposeContainers(busy map[string]*ports.Owner, list []apps.App, active func(id string) bool, running func(compose []string, dir string) map[string]ports.Container) {
+	// unplaced are the compose apps no port has tied to a container or to another process.
+	var unplaced []apps.App
+	for _, app := range list {
+		owner := busy[app.ID]
+		if app.ComposeBase() != nil && !active(app.ID) && (owner == nil || owner.Docker && owner.Container == nil) {
+			unplaced = append(unplaced, app)
+		}
+	}
+
+	file := func(app apps.App) string { return app.ComposeBase()[3] }
+	projects := map[string]map[string]ports.Container{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for _, app := range unplaced {
+		if _, asked := projects[file(app)]; asked {
+			continue
+		}
+		projects[file(app)] = nil
+		wg.Go(func() {
+			containers := running(app.ComposeBase(), app.Cwd)
+			mu.Lock()
+			projects[file(app)] = containers
+			mu.Unlock()
+		})
+	}
+	wg.Wait()
+
+	for _, app := range unplaced {
+		if container, ok := projects[file(app)][app.Name]; ok {
+			busy[app.ID] = ports.ContainerOwner(container)
+		}
 	}
 }
 

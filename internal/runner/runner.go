@@ -511,7 +511,7 @@ func (e *running) kill() {
 
 // composeBase is the "compose -f <file>" part of a compose app's command: ["docker", "compose", "-f", <file>, "up", "-d", <service>].
 func composeBase(app apps.App) []string {
-	return append([]string{app.Command[0]}, app.Command[1:4]...)
+	return app.ComposeBase()
 }
 
 func composeStop(app apps.App) {

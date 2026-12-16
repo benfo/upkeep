@@ -73,6 +73,27 @@ func TestMapsEachPublishedHostPortToItsContainer(t *testing.T) {
 	}
 }
 
+func TestReadsEachRunningServicesContainerFromComposePs(t *testing.T) {
+	lines := strings.Join([]string{
+		`{"ID":"aaaa11112222","Name":"shop-worker-1","Service":"worker","State":"running","Publishers":null}`,
+		`{"ID":"bbbb33334444","Name":"shop-worker-2","Service":"worker","State":"running","Publishers":null}`,
+		`{"ID":"cccc55556666","Name":"shop-db-1","Service":"db","State":"running","Publishers":[{"PublishedPort":5433}]}`,
+		"",
+	}, "\r\n")
+	array := `[{"ID":"aaaa11112222","Name":"shop-worker-1","Service":"worker"},{"ID":"cccc55556666","Name":"shop-db-1","Service":"db"}]`
+	want := map[string]Container{"worker": {"aaaa11112222", "shop-worker-1"}, "db": {"cccc55556666", "shop-db-1"}}
+	for shape, output := range map[string]string{"one object per line": lines, "one array": array} {
+		if got := ContainersFromComposePs(output); !maps.Equal(got, want) {
+			t.Errorf("%s: got %v", shape, got)
+		}
+	}
+	for _, output := range []string{"", "no configuration file provided: not found"} {
+		if got := ContainersFromComposePs(output); len(got) != 0 {
+			t.Errorf("%q: got %v", output, got)
+		}
+	}
+}
+
 func TestMarksDockersPortForwarders(t *testing.T) {
 	for name, docker := range map[string]bool{"com.docker.backend.exe": true, "wslrelay.exe": true, "docker-proxy": true, "dotnet.exe": false} {
 		if NewOwner(1, name).Docker != docker {

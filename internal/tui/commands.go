@@ -87,8 +87,12 @@ func (m *Model) serviceCommands(app apps.App) []PaletteCommand {
 	if !m.runner.Active(app.ID) {
 		commands := []PaletteCommand{{Label: "Start " + name, Hint: "s", Run: func() { m.start([]apps.App{app}) }}}
 		if owner := m.busy[app.ID]; owner != nil && owner.Stoppable() {
+			label := fmt.Sprintf("Stop %s, holding :%d for %s", ports.Label(owner), app.Port, name)
+			if app.Port == 0 {
+				label = fmt.Sprintf("Stop %s, running %s", ports.Label(owner), name)
+			}
 			commands = append(commands, PaletteCommand{
-				Label: fmt.Sprintf("Stop %s, holding :%d for %s", ports.Label(owner), app.Port, name),
+				Label: label,
 				Hint:  "asks first",
 				Run:   func() { m.freePort(app) },
 			})

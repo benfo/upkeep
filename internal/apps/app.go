@@ -1,7 +1,10 @@
 // Package apps defines the services upkeep can start, whatever they were discovered from.
 package apps
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Kind is where an app was found, which decides how it is started and grouped.
 type Kind string
@@ -70,6 +73,15 @@ func (a *App) ScriptNamed(name string) (Script, bool) {
 		}
 	}
 	return Script{}, false
+}
+
+// ComposeBase is the app's docker compose command up to its file, to run other compose subcommands on the same project.
+// It is nil for apps that aren't compose services.
+func (a *App) ComposeBase() []string {
+	if a.Kind != Compose || len(a.Command) < 4 {
+		return nil
+	}
+	return slices.Clone(a.Command[:4])
 }
 
 // ShortName drops the "dotnet:"-style kind prefix from an id; list headers already say it.

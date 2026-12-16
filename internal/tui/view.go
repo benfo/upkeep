@@ -281,23 +281,36 @@ func (m *Model) subject() string {
 	}
 }
 
-// heldBy says who holds the selected service's port, since the list row has no room to say.
+// heldBy says who holds the selected service's port, or which container runs it, since the list row has no room to say.
 func (m *Model) heldBy(service *apps.App) string {
-	if service == nil || m.runner.Active(service.ID) {
+	where, stoppable := m.runningElsewhere(service)
+	if where == "" {
 		return ""
+	}
+	if stoppable {
+		where += " · s stops it"
+	}
+	return "  " + where
+}
+
+// runningElsewhere says what runs a service upkeep didn't start, as ":5000 held by dotnet.exe pid 1234" or
+// "running in container db-1", and whether s can stop it. It is empty when nothing does.
+func (m *Model) runningElsewhere(service *apps.App) (where string, stoppable bool) {
+	if service == nil || m.runner.Active(service.ID) {
+		return "", false
 	}
 	owner, busy := m.busy[service.ID]
 	if !busy {
-		return ""
+		return "", false
 	}
-	holder, hint := "another process", ""
+	holder := "another process"
 	if owner != nil {
-		holder = owner.Describe()
-		if owner.Stoppable() {
-			hint = " · s stops it"
-		}
+		holder, stoppable = owner.Describe(), owner.Stoppable()
 	}
-	return fmt.Sprintf("  :%d held by %s%s", service.Port, holder, hint)
+	if service.Port == 0 {
+		return "running in " + holder, stoppable
+	}
+	return fmt.Sprintf(":%d held by %s", service.Port, holder), stoppable
 }
 
 func (m *Model) searchStatus(f frame) string {

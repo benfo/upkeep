@@ -65,6 +65,15 @@ func (m *Model) logsEmpty(f frame) emptyState {
 	case m.runner.Active(f.selected.App.ID):
 		return emptyState{"Waiting for " + f.selected.App.Short() + " to print something…", ""}
 	default:
-		return emptyState{f.selected.App.Short() + " hasn't been started.", "s or enter starts it."}
+		name := f.selected.App.Short()
+		where, stoppable := m.runningElsewhere(m.selectedService(f))
+		switch {
+		case where == "":
+			return emptyState{name + " hasn't been started.", "s or enter starts it."}
+		case stoppable:
+			return emptyState{fmt.Sprintf("upkeep didn't start %s: %s.", name, where), "s stops it, after asking."}
+		default:
+			return emptyState{fmt.Sprintf("upkeep didn't start %s: %s.", name, where), ""}
+		}
 	}
 }
