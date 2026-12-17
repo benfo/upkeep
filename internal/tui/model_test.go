@@ -212,6 +212,61 @@ func TestQuittingWithNothingRunningStopsAtOnce(t *testing.T) {
 	sc.shows("Stopping everything upkeep started")
 }
 
+func TestDClosesTheListAndLeavesTheServicesRunning(t *testing.T) {
+	site := fixtures.Script("site", "sleep")
+	sc := newScreen(t, site)
+	t.Cleanup(sc.m.runner.Stop)
+	sc.m.runner.Start([]apps.App{site})
+
+	_, cmd := sc.m.Update(tea.KeyPressMsg{Code: 'd', Text: "d"})
+	if sc.m.leaving != 1 || sc.m.stopping {
+		t.Fatalf("d left %d services running and stopping is %v", sc.m.leaving, sc.m.stopping)
+	}
+	if _, quits := cmd().(quitMsg); !quits {
+		t.Fatal("d didn't close the list")
+	}
+	if !sc.m.runner.Active(site.ID) {
+		t.Fatal("d stopped the service")
+	}
+}
+
+func TestQuittingOffersToLeaveTheServicesRunning(t *testing.T) {
+	site := fixtures.Script("site", "sleep")
+	sc := newScreen(t, site)
+	t.Cleanup(sc.m.runner.Stop)
+	sc.m.runner.Start([]apps.App{site})
+
+	sc.press("q").shows("Stop 1 running service and quit? y yes · d leave them running · n no")
+	sc.press("d")
+	if sc.m.leaving != 1 || sc.m.stopping || !sc.m.runner.Active(site.ID) {
+		t.Fatalf("answering d left %d services running, stopping is %v", sc.m.leaving, sc.m.stopping)
+	}
+}
+
+func TestDWithNothingRunningQuitsAsQDoes(t *testing.T) {
+	sc := newScreen(t, web)
+	sc.press("d")
+	if !sc.m.stopping || sc.m.leaving != 0 {
+		t.Fatal("d with nothing to leave running didn't quit")
+	}
+}
+
+func TestTheListClosesSayingWhyWhenWhatRunsTheServicesGoesAway(t *testing.T) {
+	sc := newScreen(t, web)
+	_, cmd := sc.m.Update(endedMsg("stopped from elsewhere"))
+	if _, quits := cmd().(tea.QuitMsg); !quits || sc.m.ended != "stopped from elsewhere" {
+		t.Fatalf("the list didn't close with the reason; it has %q", sc.m.ended)
+	}
+
+	// A list that is quitting anyway has nothing to explain.
+	quitting := newScreen(t, web)
+	quitting.press("q")
+	quitting.m.Update(endedMsg("stopped from elsewhere"))
+	if quitting.m.ended != "" {
+		t.Fatalf("a list that was quitting says %q", quitting.m.ended)
+	}
+}
+
 func TestTheListCanBeHiddenAndResized(t *testing.T) {
 	sc := newScreen(t, web)
 	before := sc.m.frame().sidebarWidth

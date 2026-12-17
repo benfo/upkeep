@@ -17,6 +17,7 @@ import (
 	"upkeep/internal/logs"
 	"upkeep/internal/ports"
 	"upkeep/internal/runner"
+	"upkeep/internal/textfmt"
 )
 
 const (
@@ -82,7 +83,7 @@ type logState struct {
 // Model is the whole screen's state. Runner events arrive as messages, so everything runs on Bubble Tea's one goroutine.
 type Model struct {
 	project *discovery.Project
-	runner  *runner.Runner
+	runner  runner.Service
 	logs    *logs.Store
 	saver   *config.Saver
 	config  config.Config
@@ -111,6 +112,10 @@ type Model struct {
 	stopping  bool
 	// forced is set by a second Ctrl+C, which quits without waiting for services to stop.
 	forced bool
+	// leaving is how many services d left running when it closed the list; 0 when it didn't.
+	leaving int
+	// ended says why whatever runs the services went away, which closes the list.
+	ended string
 
 	// busy holds apps upkeep isn't running that run anyway: their port answers, or their compose service is up.
 	// Each has the process or container behind it where the OS or Docker can say.
@@ -155,12 +160,14 @@ type (
 	// portFreedMsg reports stopping whatever held a port, after which ports are checked again.
 	portFreedMsg string
 	quitMsg      struct{}
+	// endedMsg says whatever runs the services has gone, and why.
+	endedMsg string
 )
 
 // Run shows the screen, starts the initial apps, and returns the exit code when the screen closes.
-func Run(project *discovery.Project, r *runner.Runner, initial []apps.App) int {
-	store := logs.NewStore()
-	r.Subscribe(store.Handle)
+// store holds the services' output and is kept up to date by whoever made it. ended, when set, gives the
+// reason once whatever runs the services has gone away, which closes the screen.
+func Run(project *discovery.Project, r runner.Service, store *logs.Store, initial []apps.App, ended <-chan string) int {
 	model := newModel(project, r, store)
 
 	program := tea.NewProgram(model, tea.WithFPS(frameRate))
@@ -176,6 +183,9 @@ func Run(project *discovery.Project, r *runner.Runner, initial []apps.App) int {
 			program.Send(runnerMsg{event})
 		}
 	})
+	if ended != nil {
+		go func() { program.Send(endedMsg(<-ended)) }()
+	}
 	go r.Start(initial)
 
 	final, err := program.Run()
@@ -184,13 +194,19 @@ func Run(project *discovery.Project, r *runner.Runner, initial []apps.App) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	if final.(*Model).forced {
+	switch closed := final.(*Model); {
+	case closed.forced:
 		return 130
+	case closed.ended != "":
+		fmt.Fprintln(os.Stderr, closed.ended)
+		return 1
+	case closed.leaving > 0:
+		fmt.Printf("Left %s running in the background. `up` opens the list again; `up stop` stops them.\n", textfmt.Plural(closed.leaving, "service"))
 	}
 	return 0
 }
 
-func newModel(project *discovery.Project, r *runner.Runner, store *logs.Store) *Model {
+func newModel(project *discovery.Project, r runner.Service, store *logs.Store) *Model {
 	tagIndex := map[string]int{}
 	for i, app := range project.Apps {
 		tagIndex[app.ID] = i
@@ -214,8 +230,14 @@ func newModel(project *discovery.Project, r *runner.Runner, store *logs.Store) *
 }
 
 func (m *Model) Init() tea.Cmd {
+	// Services may already be starting when the list opens on ones left running.
+	if m.activity().starting > 0 {
+		m.startSpinner()
+	}
+	started := m.cmds
+	m.cmds = nil
 	// The answer picks the theme: the deeper colours suit a light background.
-	return tea.Batch(tea.RequestBackgroundColor, m.checkBusy(true), tea.Tick(recheckEvery, func(time.Time) tea.Msg { return listenerTickMsg{} }), configTick())
+	return tea.Batch(append(started, tea.RequestBackgroundColor, m.checkBusy(true), tea.Tick(recheckEvery, func(time.Time) tea.Msg { return listenerTickMsg{} }), configTick())...)
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -275,6 +297,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.showNotice(string(msg))
 		m.do(m.checkBusy(false))
 	case quitMsg:
+		return m, tea.Quit
+	case endedMsg:
+		// When the list is closing anyway there is nothing to explain.
+		if !m.stopping && m.leaving == 0 {
+			m.ended = string(msg)
+		}
 		return m, tea.Quit
 	default:
 		// The text field's own messages, such as text pasted with ctrl+v.

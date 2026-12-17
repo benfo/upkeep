@@ -8,45 +8,52 @@ import (
 )
 
 // Event is something that happened to an app the runner manages. Switch on the concrete type.
+// The app is left out of an event's JSON: between processes it travels as its id.
 type Event interface{ Subject() apps.App }
 
 type (
 	// Starting: the app's process is about to start.
-	Starting struct{ App apps.App }
+	Starting struct {
+		App apps.App `json:"-"`
+	}
 	// Output is one line the app printed.
 	Output struct {
-		App    apps.App
+		App    apps.App `json:"-"`
 		Line   string
 		Stderr bool
 	}
 	// Ready: the app's port answered or it announced its URL. URL is empty when neither is known.
 	Ready struct {
-		App apps.App
+		App apps.App `json:"-"`
 		URL string
 	}
 	// AlreadyRunning: the port answered before upkeep started anything, so the app is left alone.
-	AlreadyRunning struct{ App apps.App }
+	AlreadyRunning struct {
+		App apps.App `json:"-"`
+	}
 	// Exited: the app stopped on its own. Code is -1 when the platform gives none.
 	Exited struct {
-		App  apps.App
+		App  apps.App `json:"-"`
 		Code int
 	}
 	// Stopped: upkeep stopped the app on purpose.
-	Stopped struct{ App apps.App }
+	Stopped struct {
+		App apps.App `json:"-"`
+	}
 	// Blocked: not started because a dependency failed, never became ready, or can't be found.
 	Blocked struct {
-		App    apps.App
+		App    apps.App `json:"-"`
 		Reason string
 	}
 	// ScriptStarted: one of the app's scripts started; its lines come as the app's Output.
 	ScriptStarted struct {
-		App     apps.App
+		App     apps.App `json:"-"`
 		Script  string
 		Command []string
 	}
 	// ScriptFinished: the script ended on its own, or was stopped on purpose. Not sent when upkeep quits.
 	ScriptFinished struct {
-		App     apps.App
+		App     apps.App `json:"-"`
 		Script  string
 		Code    int
 		Took    time.Duration

@@ -26,6 +26,9 @@ func (m *Model) command(f frame, k key) {
 			return
 		}
 		m.ask(fmt.Sprintf("Stop %s and quit?", textfmt.Plural(len(f.running), "running service")), m.stopAndQuit, "q")
+		m.confirm.other = &choice{key: keys.leave.keys[0], label: "leave them running", run: func() { m.leave(m.frame()) }}
+	case keys.leave.matches(k):
+		m.leave(f)
 	case keys.startStop.matches(k):
 		m.toggleRunning(f)
 	case keys.restart.matches(k):
@@ -170,6 +173,22 @@ func (m *Model) stopAndQuit() {
 	r, saver := m.runner, m.saver
 	m.do(func() tea.Msg {
 		r.Stop()
+		saver.Flush()
+		return quitMsg{}
+	})
+}
+
+// leave closes the list and leaves the services running, to come back to with `up`.
+// With nothing running there is nothing to leave, so it quits as q does.
+func (m *Model) leave(f frame) {
+	if len(f.running) == 0 {
+		m.stopAndQuit()
+		return
+	}
+	m.confirm = nil
+	m.leaving = len(f.running)
+	saver := m.saver
+	m.do(func() tea.Msg {
 		saver.Flush()
 		return quitMsg{}
 	})

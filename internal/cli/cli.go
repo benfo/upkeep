@@ -60,7 +60,7 @@ func rootCommand() *cobra.Command {
 		},
 	}
 	options.addFlags(root)
-	root.AddCommand(initCommand(), lsCommand(), startCommand(), updateCommand())
+	root.AddCommand(initCommand(), keeperCommand(), lsCommand(), startCommand(), stopCommand(), updateCommand())
 	return root
 }
 

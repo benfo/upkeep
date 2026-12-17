@@ -17,13 +17,11 @@ type runningScript struct {
 	done    chan struct{}
 }
 
-func scriptKey(appID, name string) string { return appID + "\x00" + name }
-
 // ScriptRunning reports whether the app's script runs.
 func (r *Runner) ScriptRunning(appID, name string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.scripts[scriptKey(appID, name)] != nil
+	return r.scripts[ScriptKey(appID, name)] != nil
 }
 
 // RunScript starts one of the app's scripts in its folder, with the env of the app's mode.
@@ -46,7 +44,7 @@ func (r *Runner) RunScript(app apps.App, name string) error {
 	command.Stdout, command.Stderr = stdout, stderr
 	command.WaitDelay = exitWait
 
-	key := scriptKey(app.ID, name)
+	key := ScriptKey(app.ID, name)
 	entry := &runningScript{command: command, done: make(chan struct{})}
 	r.mu.Lock()
 	switch {
@@ -91,7 +89,7 @@ func (r *Runner) RunScript(app apps.App, name string) error {
 // StopScript stops the app's script if it runs, and waits for it to end.
 func (r *Runner) StopScript(appID, name string) {
 	r.mu.Lock()
-	entry := r.scripts[scriptKey(appID, name)]
+	entry := r.scripts[ScriptKey(appID, name)]
 	if entry != nil {
 		entry.stopped = true
 	}

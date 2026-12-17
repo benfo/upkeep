@@ -36,7 +36,7 @@ type view struct {
 }
 
 // Attach prints the runner's events to out from now on.
-func Attach(r *runner.Runner, started []apps.App, out io.Writer) {
+func Attach(r runner.Service, started []apps.App, out io.Writer) {
 	v := &view{out: out, tags: map[string]string{}, pending: map[string]bool{}}
 	for _, app := range started {
 		v.width = max(v.width, len(app.Name))

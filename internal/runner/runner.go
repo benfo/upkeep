@@ -143,15 +143,16 @@ func (r *Runner) PortOf(app apps.App) int {
 
 // Watches reports whether the app runs under its watch command, such as dotnet watch; only apps that have one can.
 func (r *Runner) Watches(app apps.App) bool {
-	if app.WatchCommand == nil {
-		return false
-	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if on, ok := r.watchChoices[app.ID]; ok {
-		return on
-	}
-	return r.options.Watch || app.Watch
+	return watches(app, r.watchChoices, r.options.Watch)
+}
+
+// WatchAll turns --watch on or off for the apps started from now on.
+func (r *Runner) WatchAll(on bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.options.Watch = on
 }
 
 // SetWatch turns watch mode on or off; it takes effect the next time the app starts.
@@ -165,13 +166,8 @@ func (r *Runner) SetWatch(app apps.App, on bool) {
 // else its first. It's empty when the app has no modes.
 func (r *Runner) ModeOf(app apps.App) string {
 	r.mu.Lock()
-	chosen, ok := r.modeChoices[app.ID]
-	r.mu.Unlock()
-	if !ok {
-		chosen = app.Mode
-	}
-	mode, _ := app.ModeNamed(chosen)
-	return mode.Name
+	defer r.mu.Unlock()
+	return modeOf(app, r.modeChoices)
 }
 
 // SetMode picks the app's mode; it takes effect the next time the app starts.

@@ -48,7 +48,8 @@ const helperFlag = "upkeep-helper"
 
 // RunHelper turns the process into a helper and exits when it was started as one; otherwise it returns.
 // Behaviours: exit <code>, sleep, listen <port>, print <line>..., echo <word> (prints it and $PORT),
-// env <name> (prints that variable), stdin (exits 7 once its input ends), vite <port> (prints a coloured ready line like Vite).
+// env <name> (prints that variable), stdin (exits 7 once its input ends), vite <port> (prints a coloured ready line like Vite),
+// tick (prints "tick <n>" many times a second until stopped).
 func RunHelper() {
 	if len(os.Args) < 3 || os.Args[1] != helperFlag {
 		return
@@ -70,6 +71,11 @@ func RunHelper() {
 			if conn, err := listener.Accept(); err == nil {
 				conn.Close()
 			}
+		}
+	case "tick":
+		for n := 0; ; n++ {
+			fmt.Println("tick", n)
+			time.Sleep(10 * time.Millisecond)
 		}
 	case "print":
 		for _, line := range args {

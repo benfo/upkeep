@@ -15,6 +15,7 @@ upkeep does that part for you:
 - **Nothing to set up.** It reads the project files you already have, so there's no list of services to write or keep up to date.
 - **One command instead of many.** Start a named group of services, in the right order, each waiting for the ones it depends on.
 - **One place to look.** Every service's status and logs are on one screen, so a crash or an error doesn't go unseen in a tab you weren't watching.
+- **No tab to keep open.** Close the list and the services keep running; open it again from any terminal to pick up where you left off.
 
 ## What it finds
 
@@ -59,12 +60,14 @@ go install ./cmd/up
 ## Use
 
 ```sh
-up ls                  # list the services and presets upkeep found
+up ls                  # list the services and presets upkeep found, marking those that run
 up                     # open the service list
 up --last              # open it and start what was running last time
 up --watch             # run .NET services under dotnet watch
 up start web api       # open it and start these services or presets
 up start --mode local  # use a named mode for this run
+up stop                # stop everything left running in the background
+up stop web api        # stop these services or presets
 up init                # make a folder that isn't a git repo a project
 up update              # replace upkeep with the latest release
 ```
@@ -75,16 +78,23 @@ upkeep runs in a project: a git repo, or a folder with an `.upkeep.json`. Anywhe
 
 In the list, `m` opens the menu for the selected service, `,` opens settings and `:` finds any service or action by name.
 
+### Leaving services running
+
+`q` stops everything and quits. `d` closes the list and leaves the services running, so they don't need a terminal tab of their own. Run `up` again, in any terminal, to get the list back with every service's logs, including what was printed while it was closed. `up ls` marks what runs, and `up stop` stops it without opening the list.
+
+The services belong to a background process that upkeep starts for each project, not to the list. So closing the terminal window leaves them running too, and opening a second list in the same project shows the same services rather than starting more. If that background process is ever killed, the next `up` names the services it left behind and offers to stop them.
+
 ![The menu for a service](docs/screenshots/menu.png)
 
 ![Finding an action by name](docs/screenshots/palette.png)
 
-Without a terminal to draw in, such as in a script, `up start <targets>` prints every service's output as one stream.
+Without a terminal to draw in, such as in a script, `up start <targets>` prints every service's output as one stream. Ctrl+C stops them, and so does `up stop` from another terminal.
 
 ## What it does
 
 - **Presets**: named groups of services you start together.
 - **Dependencies**: a service can wait for others to be ready first.
+- **Background**: services keep running after the list is closed with `d`, or its terminal is closed, until `q` or `up stop`.
 - **Modes**: named sets of environment variables and dependencies per service, such as running against a local or a hosted API.
 - **Logs**: per service or combined, with level filter, wrapping and timestamps. Copy lines, or drag along a line to copy part of it. Clear them, or everything up to a selected line, with `ctrl+l`.
 - **Scripts**: run a service's other `package.json` scripts into its log.

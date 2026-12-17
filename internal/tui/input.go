@@ -145,8 +145,11 @@ func (m *Model) settingsKey(f frame, k key) {
 func (m *Model) confirmKey(k key) {
 	asked := m.confirm
 	m.confirm = nil
-	if k.is("y") || k.name == "enter" || (asked.yesKey != "" && k.is(asked.yesKey)) {
+	switch {
+	case k.is("y") || k.name == "enter" || (asked.yesKey != "" && k.is(asked.yesKey)):
 		asked.yes()
+	case asked.other != nil && k.is(asked.other.key):
+		asked.other.run()
 	}
 }
 

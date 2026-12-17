@@ -86,6 +86,23 @@ type confirm struct {
 	message string
 	yes     func()
 	yesKey  string
+	// other is a third answer the question offers, when it has one.
+	other *choice
+}
+
+// choice is an answer to a question besides yes and no: its key, what it does in a few words, and the doing.
+type choice struct {
+	key, label string
+	run        func()
+}
+
+// hint says how to answer the question.
+func (c *confirm) hint() string {
+	if c.other == nil {
+		return " y/enter yes · any other key cancels"
+	}
+	// Kept short: with the question it has to fit a terminal 80 wide.
+	return fmt.Sprintf(" y yes · %s %s · n no", c.other.key, c.other.label)
 }
 
 // prompt asks for text in the footer.
@@ -124,7 +141,7 @@ func footerLine(th theme, f footerState) line {
 	case f.stopping:
 		return line{styled("Stopping everything upkeep started… (Ctrl+C again to force)", th.dim)}
 	case f.confirm != nil:
-		return line{styled(f.confirm.message+" y/enter yes · any other key cancels", th.warn)}
+		return line{styled(f.confirm.message+f.confirm.hint(), th.warn)}
 	case f.prompt != nil:
 		return promptLine(th, f.prompt, f.field)
 	case f.searchTyping:

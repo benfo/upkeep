@@ -23,3 +23,19 @@ func Command(argv []string, shell bool, dir string, env ...string) *exec.Cmd {
 	ownGroup(command)
 	return command
 }
+
+// StartDetached starts argv in dir cut loose from this terminal, so it outlives it: closing the window or
+// pressing Ctrl+C here doesn't reach it. Its output, and that of anything it starts, goes to output.
+func StartDetached(argv []string, dir string, output *os.File) error {
+	var err error
+	for _, attributes := range detachedAttributes() {
+		command := exec.Command(argv[0], argv[1:]...)
+		command.Dir = dir
+		command.Stdout, command.Stderr = output, output
+		command.SysProcAttr = attributes
+		if err = command.Start(); err == nil {
+			return command.Process.Release()
+		}
+	}
+	return err
+}

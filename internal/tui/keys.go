@@ -40,7 +40,7 @@ var keys = struct {
 	extendUp, extendDown, visual, copy, copyScreen, drag, shift binding
 	clearLogs                                                   binding
 	palette, settings, toggleList, narrow, widen, help          binding
-	deleteWord, deleteLine, quit, quitNow                       binding
+	deleteWord, deleteLine, leave, quit, quitNow                binding
 }{
 	up:         bind("up", "k").help("↑↓ j k", "move"),
 	down:       bind("down", "j"),
@@ -89,8 +89,10 @@ var keys = struct {
 	// The text field handles these itself; they're listed so people know they exist.
 	deleteWord: bind().help("ctrl+w/u", "text: delete word, line"),
 	deleteLine: bind(),
-	quit:       bind("q").help("q", "quit").footer("quit"),
-	quitNow:    bind("ctrl+c").help("ctrl+c", "quit now"),
+	leave:      bind("d").help("d", "close, services stay up"),
+	// ctrl+c quits as q does, without asking first.
+	quit:    bind("q").help("q ctrl+c", "stop everything, quit").footer("quit"),
+	quitNow: bind("ctrl+c"),
 }
 
 // helpSection is a heading in the help screen and the bindings under it, one row each.
@@ -114,7 +116,7 @@ var helpColumns = [][]helpSection{
 			keys.level, keys.timestamps, keys.find, keys.nextMatch, keys.prevMatch, keys.clear,
 			keys.extendUp, keys.extendDown, keys.visual, keys.drag, keys.copy, keys.copyScreen, keys.clearLogs, keys.shift,
 		}},
-		{"More", []binding{keys.palette, keys.settings, keys.toggleList, keys.narrow, keys.widen, keys.deleteWord, keys.deleteLine, keys.quit, keys.quitNow}},
+		{"More", []binding{keys.palette, keys.settings, keys.toggleList, keys.narrow, keys.widen, keys.deleteWord, keys.deleteLine, keys.leave, keys.quit, keys.quitNow}},
 	},
 }
 

@@ -10,6 +10,8 @@ import (
 
 	"upkeep/internal/apps"
 	"upkeep/internal/discovery"
+	"upkeep/internal/keeper"
+	"upkeep/internal/runner"
 )
 
 var (
@@ -18,22 +20,53 @@ var (
 	cyan   = lipgloss.NewStyle().Foreground(lipgloss.Color("6"))
 	green  = lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
 	yellow = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
+	red    = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
 )
 
 func lsCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "ls",
-		Short: "List the apps upkeep found and the project's presets",
+		Short: "List the apps upkeep found, marking those that run, and the project's presets",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			project, err := loadProject()
 			if err != nil {
 				return err
 			}
-			printProject(project)
+			printProject(project, backgroundStatus(project))
 			return nil
 		},
 	}
+}
+
+// backgroundStatus says, by app id, where each service upkeep runs in the background stands.
+// Services not started, or stopped on purpose, have no entry.
+func backgroundStatus(project *discovery.Project) map[string]string {
+	status := map[string]string{}
+	client, err := keeper.Dial(project.Root, keeper.ClientOptions{Quiet: true})
+	if err != nil {
+		// What a background process that died left running.
+		for _, service := range keeper.Leftovers(project.Root) {
+			status[service.ID] = yellow.Render("● left running")
+		}
+		return status
+	}
+	defer client.Close()
+	for id, state := range client.Snapshot().States {
+		switch state.Status {
+		case runner.StatusReady:
+			status[id] = green.Render("● running")
+		case runner.StatusStarting:
+			status[id] = yellow.Render("● starting")
+		case runner.StatusBlocked:
+			status[id] = red.Render("× not started")
+		case runner.StatusExited:
+			if state.Failed() {
+				status[id] = red.Render("× exited (" + runner.CodeText(state.Code) + ")")
+			}
+		}
+	}
+	return status
 }
 
 // modes lists the app's modes with the one it starts in marked, or nothing when it has none.
@@ -53,7 +86,8 @@ func modes(app apps.App) string {
 	return "  " + strings.Join(names, dim.Render(" · "))
 }
 
-func printProject(project *discovery.Project) {
+// printProject lists the project's apps and presets. status marks the apps that run in the background.
+func printProject(project *discovery.Project, status map[string]string) {
 	lipgloss.Println(dim.Render(project.Root))
 
 	idWidth := 0
@@ -75,8 +109,15 @@ func printProject(project *discovery.Project) {
 			if project.Config.IsHidden(app.ID) {
 				hidden = yellow.Render(" (hidden)")
 			}
-			lipgloss.Printf("  %-*s  %s %s%s%s\n", idWidth, app.ID, port, dim.Render(app.Source), modes(app), hidden)
+			running := ""
+			if mark, ok := status[app.ID]; ok {
+				running = "  " + mark
+			}
+			lipgloss.Printf("  %-*s  %s %s%s%s%s\n", idWidth, app.ID, port, dim.Render(app.Source), modes(app), hidden, running)
 		}
+	}
+	if len(status) > 0 {
+		defer lipgloss.Printf("\n%s\n", dim.Render("`up` opens the service list · `up stop` stops what runs"))
 	}
 
 	if project.Config.Presets.Len() == 0 {

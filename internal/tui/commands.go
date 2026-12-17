@@ -42,7 +42,7 @@ func (m *Model) screenCommands(f frame) []PaletteCommand {
 		}
 		commands = append(commands, PaletteCommand{Label: "Settings: " + entry.Label, Hint: hint, Run: entry.Run})
 	}
-	return append(commands, byKey("Show all keys", keys.help), byKey("Quit", keys.quit))
+	return append(commands, byKey("Show all keys", keys.help), byKey("Close the list and leave services running", keys.leave), byKey("Stop everything and quit", keys.quit))
 }
 
 func (m *Model) presetCommands(name string) []PaletteCommand {
