@@ -1,11 +1,11 @@
 ---
 id: TASK-29
 title: Keep services running in the background
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-16T17:18:48Z'
-updated_date: '2026-12-16T17:51:01Z'
+updated_date: '2026-12-17T06:40:58Z'
 labels:
   - runner
   - cli
@@ -32,7 +32,7 @@ Services live only while the service list is open: quitting upkeep, or closing i
 - [x] #5 `up ls` marks the services that are running
 - [x] #6 Opening upkeep a second time in a project where it is already open does not start a second copy of any service
 - [x] #7 If whatever keeps the services running dies, the next upkeep in that project says so and can stop the leftover services
-- [ ] #8 Works on Windows, macOS and Linux
+- [x] #8 Works on Windows, macOS and Linux
 - [x] #9 Tests cover leaving services running, reconnecting and stopping them; the README and the key help explain it
 <!-- AC:END -->
 
@@ -52,4 +52,12 @@ Decisions made while building: services start in the environment of the terminal
 Checked by running the built binary on Windows, the list driven through a pseudo-terminal: d leaves services up and says so; bare `up` shows them with logs from before and during the time no list was open; q q stops all; two lists share one copy; `up stop` closes an open list with a reason; closing the terminal with the list open leaves services running; after killing the keeper, `up ls`, `up stop` and `up` (answering y) find and stop the leftovers; no service opens a console window. On Linux, in a golang:1.27 container: go test passes for keeper, cli, tui, runner and logs, and the built binary was run for start, killing the client, ls and stop. One bug found this way and fixed: stopping a leftover that was already ending was reported as failed.
 
 AC 8 is not checked: macOS was only compiled (go vet with GOOS=darwin), never run. In the Linux container internal/ports TestFindsARealListenerAndStopsIt fails; that package is untouched and the image lacks the tools it looks listeners up with.
+
+macOS: the keeper, cli and tui tests pass on macos-latest in CI (added to the matrix). Not run by hand on a Mac.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Services now belong to a per-project background process, so the list can be closed with d (or its terminal closed) and reopened with up, with logs intact. up stop stops them, up ls marks them, a second list shares the same services, and leftovers from a killed background process are named and stopped. Released in v0.8.0. Tests pass on Windows, Linux and macOS in CI; the list was driven by hand on Windows only.
+<!-- SECTION:FINAL_SUMMARY:END -->
