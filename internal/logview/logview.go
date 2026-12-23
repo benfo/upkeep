@@ -64,8 +64,8 @@ func (v *view) handle(event runner.Event) {
 		}
 		v.println(tag, line)
 	case runner.Ready:
-		v.println(tag, green.Render("ready")+" "+e.URL)
-		v.settle(app, fmt.Sprintf("%s %s %s", green.Render("●"), v.pad(app.Name), e.URL))
+		v.println(tag, strings.TrimSpace(green.Render("ready")+" "+e.URL))
+		v.settle(app, strings.TrimRight(fmt.Sprintf("%s %s %s", green.Render("●"), v.pad(app.Name), e.URL), " "))
 	case runner.AlreadyRunning:
 		v.println(tag, yellow.Render(fmt.Sprintf("port %d is already in use, leaving it alone", app.Port)))
 		v.settle(app, fmt.Sprintf("%s %s http://localhost:%d %s", yellow.Render("●"), v.pad(app.Name), app.Port, dim.Render("(already running)")))

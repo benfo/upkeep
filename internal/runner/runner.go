@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -65,6 +64,10 @@ type Runner struct {
 	changed chan struct{}
 	// inContainers are the started apps that run in a container, which outlives the process upkeep follows it with.
 	inContainers map[string]apps.App
+	// composeLocks keep docker compose commands on one file apart: up holds the lock alone, stops share it.
+	composeLocks map[string]*sync.RWMutex
+	// composing are the docker compose up commands running now.
+	composing map[*exec.Cmd]bool
 	// stoppingIDs are apps being stopped on purpose, so their exit isn't reported as a crash.
 	stoppingIDs map[string]bool
 	stopping    bool
@@ -88,6 +91,8 @@ func New(options Options) *Runner {
 		states:         map[string]State{},
 		changed:        make(chan struct{}),
 		inContainers:   map[string]apps.App{},
+		composeLocks:   map[string]*sync.RWMutex{},
+		composing:      map[*exec.Cmd]bool{},
 		stoppingIDs:    map[string]bool{},
 		watchChoices:   map[string]bool{},
 		announcedPorts: map[string]int{},
@@ -229,10 +234,8 @@ func (r *Runner) launch(list []apps.App) {
 	free := func(app apps.App) bool { return problems[app.ID] == "" && len(r.dependenciesOf(app)) == 0 }
 	var containers sync.WaitGroup
 	var others sync.WaitGroup
-	for _, app := range fresh {
-		if app.Kind == apps.Compose && free(app) {
-			containers.Go(func() { r.startOne(app) })
-		}
+	for _, together := range r.composeBatches(fresh, free) {
+		containers.Go(func() { r.startCompose(together) })
 	}
 	for _, app := range fresh {
 		if app.Kind == apps.Compose && free(app) {
@@ -279,7 +282,7 @@ func (r *Runner) StopApp(app apps.App) {
 		entry.end()
 	}
 	if inContainer {
-		stopContainer(app)
+		r.stopContainer(app)
 	}
 
 	r.mu.Lock()
@@ -309,6 +312,10 @@ func (r *Runner) Stop() {
 	for _, entry := range r.scripts {
 		scripts = append(scripts, entry)
 	}
+	// Bringing services up can take as long as downloading their images. What it did start is stopped below.
+	for command := range r.composing {
+		_ = proc.KillTree(command.Process.Pid)
+	}
 	r.mu.Unlock()
 
 	var wg sync.WaitGroup
@@ -320,38 +327,22 @@ func (r *Runner) Stop() {
 	}
 	wg.Wait()
 	for _, app := range contained {
-		wg.Go(func() { stopContainer(app) })
+		wg.Go(func() { r.stopContainer(app) })
 	}
 	wg.Wait()
 }
 
 func (r *Runner) startOne(app apps.App) {
+	if app.Kind == apps.Compose {
+		r.startCompose([]apps.App{app})
+		return
+	}
 	if app.Port != 0 && ports.IsOpen(app.Port) {
-		r.mu.Lock()
-		r.clearState(app.ID)
-		r.mu.Unlock()
-		r.emit(AlreadyRunning{App: app})
+		r.leaveAlone(app)
 		return
 	}
 
 	r.emit(Starting{App: app})
-
-	if app.Kind == apps.Compose {
-		out, err := proc.Command(app.Command, false, app.Cwd, app.EnvIn(r.ModeOf(app))...).CombinedOutput()
-		if err != nil {
-			for _, line := range strings.Split(strings.TrimRight(string(out), "\n"), "\n") {
-				r.emit(Output{App: app, Line: strings.TrimRight(line, "\r"), Stderr: true})
-			}
-			r.exited(app, exitCode(err))
-			return
-		}
-		r.mu.Lock()
-		r.inContainers[app.ID] = app
-		r.mu.Unlock()
-		logs := append(composeBase(app), "logs", "-f", "--no-log-prefix", "--tail", "20", app.Name)
-		r.track(app, proc.Command(logs, false, app.Cwd))
-		return
-	}
 
 	if app.Kind == apps.Docker {
 		r.mu.Lock()
@@ -375,6 +366,14 @@ func (r *Runner) startOne(app apps.App) {
 		env = append(env, "PORT="+strconv.Itoa(app.Port))
 	}
 	r.track(app, proc.Command([]string{withPort(command[0], app.Port)}, true, app.Cwd, env...))
+}
+
+// leaveAlone gives up starting an app whose port something else already answers on.
+func (r *Runner) leaveAlone(app apps.App) {
+	r.mu.Lock()
+	r.clearState(app.ID)
+	r.mu.Unlock()
+	r.emit(AlreadyRunning{App: app})
 }
 
 // noBrowser stops dev servers opening the site themselves when they start: BROWSER for Vite and Create React App,
@@ -454,7 +453,8 @@ func (r *Runner) track(app apps.App, command *exec.Cmd) {
 
 func (r *Runner) onLine(entry *running, line string, stderr bool) {
 	r.emit(Output{App: entry.app, Line: line, Stderr: stderr})
-	if entry.app.Port != 0 {
+	// What a compose service prints is its address inside the container.
+	if entry.app.Port != 0 || entry.app.Kind == apps.Compose {
 		return
 	}
 	// Dev servers colour their output, and Vite even colours the port apart from the rest of the URL.
@@ -520,24 +520,22 @@ func (e *running) kill() {
 // Before the container exists, while the image builds, there is only the process to kill.
 func (e *running) end() {
 	if e.app.Kind == apps.Docker {
-		stopContainer(e.app)
+		stopImage(e.app)
 	}
 	e.kill()
 }
 
-// composeBase is the "compose -f <file>" part of a compose app's command: ["docker", "compose", "-f", <file>, "up", "-d", <service>],
-// with a second -f when the file has an override.
-func composeBase(app apps.App) []string {
-	return app.ComposeBase()
-}
-
 // stopContainer stops the container the app runs in. Stopping one that is gone already does nothing.
-func stopContainer(app apps.App) {
+func (r *Runner) stopContainer(app apps.App) {
 	if app.Kind == apps.Docker {
-		_ = proc.Command([]string{"docker", "stop", app.Image.Name}, false, app.Cwd).Run()
+		stopImage(app)
 		return
 	}
-	_ = proc.Command(append(composeBase(app), "stop", app.Name), false, app.Cwd).Run()
+	r.composeStop(app)
+}
+
+func stopImage(app apps.App) {
+	_ = proc.Command([]string{"docker", "stop", app.Image.Name}, false, app.Cwd).Run()
 }
 
 func exitCode(err error) int {

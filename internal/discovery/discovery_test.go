@@ -86,6 +86,21 @@ func TestComposeServicesInSeveralFilesOfAFolderHaveTheirOwnIDs(t *testing.T) {
 	})
 }
 
+func TestComposeServicesBringWhatTheyDependOn(t *testing.T) {
+	root := repo(t, map[string]string{"infra/compose.yml": "services:\n" +
+		"  web:\n    image: x\n    depends_on:\n      db: {condition: service_healthy}\n      cache: {condition: service_started, required: false}\n" +
+		"  worker:\n    image: x\n    depends_on: [db, web]\n" +
+		"  db:\n    image: x\n  cache:\n    image: x\n"})
+	got := map[string][]string{}
+	for _, app := range (Compose{}).Discover(root, []string{"infra/compose.yml"}) {
+		got[app.Name] = app.Brings
+	}
+	want := map[string][]string{"web": {"compose:infra:db"}, "worker": {"compose:infra:db", "compose:infra:web"}, "db": nil, "cache": nil}
+	if !maps.EqualFunc(got, want, slices.Equal) {
+		t.Fatalf("got %v", got)
+	}
+}
+
 func TestComposeReadsPortsSetThroughVariables(t *testing.T) {
 	t.Setenv("UPKEEP_TEST_SHELL", "6001")
 	root := repo(t, map[string]string{

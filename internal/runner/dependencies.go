@@ -22,7 +22,7 @@ func (r *Runner) dependenciesOf(app apps.App) []apps.App {
 	return found
 }
 
-// withDependencies returns the apps plus everything they depend on, dependencies first,
+// withDependencies returns the apps plus everything they depend on or bring along, dependencies first,
 // and why any of them can't be started.
 func (r *Runner) withDependencies(list []apps.App) ([]apps.App, map[string]string) {
 	var all []apps.App
@@ -41,6 +41,11 @@ func (r *Runner) withDependencies(list []apps.App) ([]apps.App, map[string]strin
 		}
 		visiting[app.ID] = true
 		if r.options.Lookup != nil {
+			for _, id := range app.Brings {
+				if brought, ok := r.options.Lookup(id); ok && !visiting[id] {
+					visit(brought)
+				}
+			}
 			for _, id := range app.DependsOnIn(r.ModeOf(app)) {
 				if dependency, ok := r.options.Lookup(id); ok {
 					visit(dependency)

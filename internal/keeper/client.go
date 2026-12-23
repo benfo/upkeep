@@ -354,7 +354,7 @@ func (c *Client) related(list []apps.App) []apps.App {
 	var found []apps.App
 	var visit func(app apps.App)
 	visit = func(app apps.App) {
-		ids := slices.Clone(app.DependsOn)
+		ids := append(slices.Clone(app.DependsOn), app.Brings...)
 		for _, mode := range app.Modes {
 			ids = append(ids, mode.DependsOn...)
 		}

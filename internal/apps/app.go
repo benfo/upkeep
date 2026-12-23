@@ -50,6 +50,9 @@ type App struct {
 	WatchCommand []string
 	// DependsOn names apps that must be ready before this one starts; they're started too if they aren't running.
 	DependsOn []string
+	// Brings names the compose services docker compose starts along with this one, by its depends_on.
+	// Compose sees to their order itself, so they count as started with the app rather than as waited for.
+	Brings []string
 	// Watch runs the watch command, such as dotnet watch, even without --watch.
 	Watch bool
 	// Env holds NAME=value pairs set on the app's process, over any .env files the app reads itself.

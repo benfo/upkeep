@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -39,6 +40,13 @@ func Program(id string, behaviour ...string) apps.App {
 	return app
 }
 
+// ComposeService is a compose service whose docker compose is this test binary, recording what it's asked in the file.
+func ComposeService(name, record string) apps.App {
+	app := Program("compose:"+name, "compose", record, "up", "-d", name)
+	app.Kind = apps.Compose
+	return app
+}
+
 // HelperLine is the shell line that runs this test binary as a helper.
 func HelperLine(behaviour ...string) string {
 	return fmt.Sprintf(`"%s" %s %s`, os.Args[0], helperFlag, strings.Join(behaviour, " "))
@@ -49,6 +57,8 @@ const helperFlag = "upkeep-helper"
 // RunHelper turns the process into a helper and exits when it was started as one; otherwise it returns.
 // Behaviours: exit <code>, sleep, listen <port>, print <line>..., echo <word> (prints it and $PORT),
 // env <name> (prints that variable), stdin (exits 7 once its input ends), vite <port> (prints a coloured ready line like Vite),
+// compose <file> <args>... (writes its args to the file as docker compose would be given them; logs runs until stopped,
+// up fails when it names "bad", and takes a while when it names "slow"),
 // tick (prints "tick <n>" many times a second until stopped).
 func RunHelper() {
 	if len(os.Args) < 3 || os.Args[1] != helperFlag {
@@ -71,6 +81,19 @@ func RunHelper() {
 			if conn, err := listener.Accept(); err == nil {
 				conn.Close()
 			}
+		}
+	case "compose":
+		record, _ := os.OpenFile(args[0], os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		fmt.Fprintln(record, strings.Join(args[1:], " "))
+		record.Close()
+		switch {
+		case args[1] == "logs":
+			time.Sleep(time.Hour)
+		case args[1] == "up" && slices.Contains(args, "bad"):
+			fmt.Println("no such image")
+			os.Exit(1)
+		case args[1] == "up" && slices.Contains(args, "slow"):
+			time.Sleep(time.Minute)
 		}
 	case "tick":
 		for n := 0; ; n++ {

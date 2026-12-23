@@ -40,6 +40,8 @@ func (Compose) Discover(root string, files []string) []apps.App {
 			composeArgs = append(composeArgs, "-f", inRepo(root, f))
 		}
 
+		ids := map[string]string{}
+		first := len(found)
 		for _, service := range services {
 			id := prefix + service.name
 			if taken[id] {
@@ -50,6 +52,7 @@ func (Compose) Discover(root string, files []string) []apps.App {
 				id = prefix + path.Base(file) + ":" + service.name
 			}
 			taken[id] = true
+			ids[service.name] = id
 			found = append(found, apps.App{
 				ID:      id,
 				Kind:    apps.Compose,
@@ -59,6 +62,15 @@ func (Compose) Discover(root string, files []string) []apps.App {
 				Port:    publishedPort(service.ports),
 				Command: append(slices.Clone(composeArgs), "up", "-d", service.name),
 			})
+		}
+		for i := range found[first:] {
+			app := &found[first+i]
+			at := slices.IndexFunc(services, func(s composeService) bool { return s.name == app.Name })
+			for _, name := range services[at].needs {
+				if id, ok := ids[name]; ok {
+					app.Brings = append(app.Brings, id)
+				}
+			}
 		}
 	}
 	return found
@@ -96,6 +108,8 @@ type composeService struct {
 	dockerfile string
 	// runnable is whether it says what to run: an image, a build, or another service it extends.
 	runnable bool
+	// needs are the services its depends_on names, without those it can do without.
+	needs []string
 }
 
 // composeProject reads a compose file with the override compose would add to it, and says which files those are.
@@ -141,6 +155,7 @@ func readCompose(root, file string, lookup func(string) (string, bool), services
 			Build   yaml.Node `yaml:"build"`
 			Image   string    `yaml:"image"`
 			Extends yaml.Node `yaml:"extends"`
+			Needs   yaml.Node `yaml:"depends_on"`
 		}
 		_ = parsed.Services.Content[i+1].Decode(&definition)
 
@@ -160,11 +175,38 @@ func readCompose(root, file string, lookup func(string) (string, bool), services
 		if definition.Image != "" || definition.Build.Kind != 0 || definition.Extends.Kind != 0 {
 			service.runnable = true
 		}
+		for _, need := range neededServices(definition.Needs) {
+			if !slices.Contains(service.needs, need) {
+				service.needs = append(service.needs, need)
+			}
+		}
 		if dockerfile := builtDockerfile(definition.Build, dirOf(file), lookup); dockerfile != "" {
 			service.dockerfile = dockerfile
 		}
 	}
 	return services
+}
+
+// neededServices reads depends_on, which is a list of names or a mapping of names to conditions.
+func neededServices(node yaml.Node) []string {
+	var names []string
+	if node.Decode(&names) == nil {
+		return names
+	}
+	if node.Kind == yaml.AliasNode {
+		node = *node.Alias
+	}
+	names = nil
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		var condition struct {
+			Required *bool `yaml:"required"`
+		}
+		_ = node.Content[i+1].Decode(&condition)
+		if condition.Required == nil || *condition.Required {
+			names = append(names, node.Content[i].Value)
+		}
+	}
+	return names
 }
 
 // builtDockerfile is the repo-relative path of the Dockerfile a service's build names, or empty when it has none.

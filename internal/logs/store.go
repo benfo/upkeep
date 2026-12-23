@@ -150,7 +150,7 @@ func (s *Store) HandleAt(event runner.Event, at time.Time) {
 		line := CleanLine(e.Line)
 		s.add(app.ID, line, false, LevelOf(line, e.Stderr), at)
 	case runner.Ready:
-		s.add(app.ID, "ready "+e.URL, true, Info, at)
+		s.add(app.ID, strings.TrimSpace("ready "+e.URL), true, Info, at)
 	case runner.AlreadyRunning:
 		s.add(app.ID, fmt.Sprintf("port %d is already in use, leaving it alone", app.Port), true, Warn, at)
 	case runner.Exited:
