@@ -3,7 +3,9 @@ package discovery
 import (
 	"fmt"
 	"os"
+	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -14,49 +16,143 @@ import (
 
 var composeFile = regexp.MustCompile(`(^|/)(docker-)?compose[^/]*\.ya?ml$`)
 
+// The names compose looks for by itself, in the order it prefers them. It adds an override only to a default file.
+var (
+	composeDefaults  = []string{"compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml"}
+	composeOverrides = []string{"compose.override.yml", "compose.override.yaml", "docker-compose.override.yml", "docker-compose.override.yaml"}
+)
+
 // Compose finds the services in docker compose files, each started on its own with up -d.
 type Compose struct{}
 
 func (Compose) Discover(root string, files []string) []apps.App {
-	return eachFile(matching(files, composeFile.MatchString), func(file string) []apps.App {
-		data, err := os.ReadFile(inRepo(root, file))
-		if err != nil {
-			return nil
-		}
-		var parsed struct {
-			Services yaml.Node `yaml:"services"`
-		}
-		if yaml.Unmarshal(data, &parsed) != nil || parsed.Services.Kind != yaml.MappingNode {
-			return nil
-		}
-
+	return eachFile(composeBases(files), func(file string) []apps.App {
 		dir := dirOf(file)
-		composeArgs := []string{"docker", "compose", "-f", inRepo(root, file)}
-		var found []apps.App
-		// Mapping nodes alternate key and value; reading them keeps the file's order.
-		for i := 0; i+1 < len(parsed.Services.Content); i += 2 {
-			service := parsed.Services.Content[i].Value
-			var definition struct {
-				Ports []any `yaml:"ports"`
-			}
-			_ = parsed.Services.Content[i+1].Decode(&definition)
+		composeArgs := []string{"docker", "compose"}
+		used, services := composeProject(root, file)
+		for _, f := range used {
+			composeArgs = append(composeArgs, "-f", inRepo(root, f))
+		}
 
-			id := "compose:" + service
+		var found []apps.App
+		for _, service := range services {
+			id := "compose:" + service.name
 			if dir != "." {
-				id = "compose:" + dir + ":" + service
+				id = "compose:" + dir + ":" + service.name
 			}
 			found = append(found, apps.App{
 				ID:      id,
 				Kind:    apps.Compose,
-				Name:    service,
+				Name:    service.name,
 				Source:  file,
 				Cwd:     inRepo(root, dir),
-				Port:    publishedPort(definition.Ports),
-				Command: append(append([]string{}, composeArgs...), "up", "-d", service),
+				Port:    publishedPort(service.ports),
+				Command: append(slices.Clone(composeArgs), "up", "-d", service.name),
 			})
 		}
 		return found
 	})
+}
+
+// composeBases are the compose files that stand on their own: all but the overrides of a default file beside them.
+func composeBases(files []string) []string {
+	hasDefault := map[string]bool{}
+	for _, file := range files {
+		if slices.Contains(composeDefaults, path.Base(file)) {
+			hasDefault[dirOf(file)] = true
+		}
+	}
+	return matching(files, func(file string) bool {
+		return composeFile.MatchString(file) && !(slices.Contains(composeOverrides, path.Base(file)) && hasDefault[dirOf(file)])
+	})
+}
+
+// composeService is what upkeep reads of a service in a compose file.
+type composeService struct {
+	name  string
+	ports []any
+}
+
+// composeProject reads a compose file with the override compose would add to it, and says which files those are.
+// The override is looked for on disk, since it is often kept out of git.
+func composeProject(root, file string) ([]string, []composeService) {
+	files := []string{file}
+	if slices.Contains(composeDefaults, path.Base(file)) {
+		for _, name := range composeOverrides {
+			override := path.Join(dirOf(file), name)
+			if _, err := os.Stat(inRepo(root, override)); err == nil {
+				files = append(files, override)
+				break
+			}
+		}
+	}
+
+	lookup := environment(inRepo(root, path.Join(dirOf(file), ".env")))
+	var services []composeService
+	for _, f := range files {
+		services = readCompose(inRepo(root, f), lookup, services)
+	}
+	return files, services
+}
+
+// readCompose adds the file's services to those of the files before it, in the file's order.
+func readCompose(file string, lookup func(string) (string, bool), services []composeService) []composeService {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return services
+	}
+	var parsed struct {
+		Services yaml.Node `yaml:"services"`
+	}
+	if yaml.Unmarshal(data, &parsed) != nil || parsed.Services.Kind != yaml.MappingNode {
+		return services
+	}
+
+	// Mapping nodes alternate key and value; reading them keeps the file's order.
+	for i := 0; i+1 < len(parsed.Services.Content); i += 2 {
+		name := parsed.Services.Content[i].Value
+		var definition struct {
+			Ports yaml.Node `yaml:"ports"`
+		}
+		_ = parsed.Services.Content[i+1].Decode(&definition)
+
+		at := slices.IndexFunc(services, func(s composeService) bool { return s.name == name })
+		if at < 0 {
+			at = len(services)
+			services = append(services, composeService{name: name})
+		}
+		service := &services[at]
+		// A later file adds to the ports before it, unless its tag says to replace or drop them.
+		if tag := definition.Ports.Tag; tag == "!override" || tag == "!reset" {
+			service.ports = nil
+		}
+		if definition.Ports.Tag != "!reset" {
+			service.ports = append(service.ports, readPorts(definition.Ports, lookup)...)
+		}
+	}
+	return services
+}
+
+// readPorts reads a ports list with its variables filled in.
+func readPorts(node yaml.Node, lookup func(string) (string, bool)) []any {
+	if node.Kind == yaml.AliasNode {
+		node = *node.Alias
+	}
+	var ports []any
+	for _, item := range node.Content {
+		var port any
+		if item.Decode(&port) != nil {
+			continue
+		}
+		switch p := port.(type) {
+		case string:
+			port = interpolate(p, lookup)
+		case map[string]any:
+			p["published"] = interpolate(fmt.Sprint(p["published"]), lookup)
+		}
+		ports = append(ports, port)
+	}
+	return ports
 }
 
 // publishedPort is the first fixed host port a service publishes, or 0.

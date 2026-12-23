@@ -21,7 +21,7 @@ upkeep does that part for you:
 
 - .NET web projects (`.csproj`)
 - `package.json` packages with a `dev`, `start`, `serve` or `develop` script, run with the package manager named by `packageManager` or the lockfile
-- Docker Compose services
+- Docker Compose services, with the `docker-compose.override.yml` beside the file applied
 - Procfile entries
 - Anything else you add under `custom` in `.upkeep.json`
 

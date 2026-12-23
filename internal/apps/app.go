@@ -75,13 +75,14 @@ func (a *App) ScriptNamed(name string) (Script, bool) {
 	return Script{}, false
 }
 
-// ComposeBase is the app's docker compose command up to its file, to run other compose subcommands on the same project.
+// ComposeBase is the app's docker compose command up to its files, to run other compose subcommands on the same project.
 // It is nil for apps that aren't compose services.
 func (a *App) ComposeBase() []string {
-	if a.Kind != Compose || len(a.Command) < 4 {
+	up := slices.Index(a.Command, "up")
+	if a.Kind != Compose || up < 0 {
 		return nil
 	}
-	return slices.Clone(a.Command[:4])
+	return slices.Clone(a.Command[:up])
 }
 
 // ShortName drops the "dotnet:"-style kind prefix from an id; list headers already say it.

@@ -47,6 +47,45 @@ func TestComposeReadsPublishedPortsInEitherSyntax(t *testing.T) {
 	}
 }
 
+func TestComposeMergesTheOverrideIntoTheFileItBelongsTo(t *testing.T) {
+	root := repo(t, map[string]string{
+		"docker-compose.yml": "services:\n  db:\n    image: x\n  api:\n    ports: [\"5000:80\"]\n  web:\n    ports: [\"3000:80\"]\n",
+		"docker-compose.override.yml": "services:\n  db:\n    ports: [\"5433:5432\"]\n  api:\n    ports: !override [\"5001:80\"]\n" +
+			"  web:\n    ports: !reset []\n  mail:\n    ports: [\"8025:8025\"]\n",
+		"tools/compose.override.yml": "services:\n  lone:\n    image: x\n",
+	})
+	want := []string{"compose:db 5433", "compose:api 5001", "compose:web 0", "compose:mail 8025", "compose:tools:lone 0"}
+	// The override applies whether or not it's among the files, as one kept out of git isn't.
+	for _, files := range [][]string{
+		{"docker-compose.override.yml", "docker-compose.yml", "tools/compose.override.yml"},
+		{"docker-compose.yml", "tools/compose.override.yml"},
+	} {
+		found := Compose{}.Discover(root, files)
+		assertIDsAndPorts(t, found, want)
+		base := []string{"docker", "compose", "-f", filepath.Join(root, "docker-compose.yml"), "-f", filepath.Join(root, "docker-compose.override.yml")}
+		if got := found[0].ComposeBase(); !slices.Equal(got, base) {
+			t.Fatalf("got %v", got)
+		}
+	}
+}
+
+func TestComposeReadsPortsSetThroughVariables(t *testing.T) {
+	t.Setenv("UPKEEP_TEST_SHELL", "6001")
+	root := repo(t, map[string]string{
+		".env": "# ports\nUPKEEP_TEST_SHELL=1\nexport UPKEEP_TEST_FILE=\"6002\"\nUPKEEP_TEST_BARE=6003 # note\nUPKEEP_TEST_EMPTY=\n",
+		"compose.yaml": "services:\n" +
+			"  shell:\n    ports: [\"${UPKEEP_TEST_SHELL:-5}:80\"]\n" +
+			"  file:\n    ports: [\"127.0.0.1:$UPKEEP_TEST_FILE:80\"]\n" +
+			"  long:\n    ports:\n      - target: 80\n        published: \"${UPKEEP_TEST_BARE}\"\n" +
+			"  default:\n    ports: [\"${UPKEEP_TEST_EMPTY:-6004}:80\"]\n" +
+			"  nested:\n    ports: [\"${UPKEEP_TEST_NONE:-${UPKEEP_TEST_NONE2-6005}}:80\"]\n" +
+			"  unset:\n    ports: [\"${UPKEEP_TEST_NONE}:80\"]\n",
+	})
+	assertIDsAndPorts(t, Compose{}.Discover(root, []string{"compose.yaml"}), []string{
+		"compose:shell 6001", "compose:file 6002", "compose:long 6003", "compose:default 6004", "compose:nested 6005", "compose:unset 0",
+	})
+}
+
 func TestNodePicksTheScriptAndTheNearestLockfilesManager(t *testing.T) {
 	root := repo(t, map[string]string{
 		"pnpm-lock.yaml":          "",
