@@ -162,7 +162,9 @@ func (c *Client) write(encoder *json.Encoder) {
 // read takes what the keeper sends, in order: the state first, so that whoever hears of an event
 // or gets an answer finds the state already saying the same.
 func (c *Client) read(decoder *json.Decoder) {
-	for {
+	// Goodbye is the last thing a keeper sends. Waiting for it to hang up as well could be for ever:
+	// Windows now and then never says that the other end of a socket closed.
+	for !c.Stopped() {
 		var f frame
 		if decoder.Decode(&f) != nil {
 			break

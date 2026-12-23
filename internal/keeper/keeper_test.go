@@ -3,6 +3,7 @@ package keeper
 import (
 	"encoding/json"
 	"errors"
+	"net"
 	"os"
 	"reflect"
 	"strconv"
@@ -163,6 +164,47 @@ func TestServicesOutliveTheListAndAreThereWithTheirLogsWhenItReopens(t *testing.
 	}
 	if left := Leftovers(k.root); len(left) != 0 {
 		t.Fatalf("a keeper that stopped everything left %v", left)
+	}
+}
+
+func TestAClientEndsOnGoodbyeWithoutWaitingForTheHangUp(t *testing.T) {
+	stateDir(t)
+	root := t.TempDir()
+	at := placeOf(root)
+	if err := os.MkdirAll(dirOf(at), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("unix", at.socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	finished := make(chan struct{})
+	defer close(finished)
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		encoder := json.NewEncoder(conn)
+		_ = encoder.Encode(frame{Welcome: &welcome{}})
+		_ = encoder.Encode(frame{Bye: true})
+		<-finished
+	}()
+
+	c, err := Dial(root, ClientOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	select {
+	case <-c.Gone():
+	case <-time.After(5 * time.Second):
+		t.Fatal("still waiting for the keeper to hang up")
+	}
+	if !c.Stopped() {
+		t.Fatal("a goodbye was taken for a keeper that died")
 	}
 }
 
