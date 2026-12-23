@@ -16,6 +16,9 @@ func (m *Model) paletteCommands(f frame) []PaletteCommand {
 	for _, name := range m.config.Presets.Names() {
 		commands = append(commands, m.presetCommands(name)...)
 	}
+	for _, file := range composeFiles(m.project.Apps, &m.config) {
+		commands = append(commands, m.groupCommands(file.Name, file.Name, file.Apps)...)
+	}
 	for _, app := range m.project.Apps {
 		commands = append(commands, m.serviceCommands(app)...)
 	}
@@ -53,14 +56,20 @@ func (m *Model) presetCommands(name string) []PaletteCommand {
 			members = append(members, app)
 		}
 	}
+	return append(m.groupCommands(name, "preset "+name, members),
+		PaletteCommand{Label: "Rename preset " + name, Hint: "m", Run: func() { m.renamePreset(name) }},
+		PaletteCommand{Label: "Delete preset " + name, Hint: "m · asks first", Run: func() { m.deletePreset(name) }},
+	)
+}
+
+// groupCommands start and stop services as a group; title is what the commands call it.
+func (m *Model) groupCommands(name, title string, members []apps.App) []PaletteCommand {
 	count := textfmt.Plural(len(members), "service")
 	return []PaletteCommand{
-		{Label: "Start preset " + name, Hint: count, Run: func() { m.start(members) }},
-		{Label: "Stop preset " + name, Hint: count, Run: func() {
+		{Label: "Start " + title, Hint: count, Run: func() { m.start(members) }},
+		{Label: "Stop " + title, Hint: count, Run: func() {
 			m.ask(fmt.Sprintf("Stop %s in %s?", count, name), func() { m.stop(members) })
 		}},
-		{Label: "Rename preset " + name, Hint: "m", Run: func() { m.renamePreset(name) }},
-		{Label: "Delete preset " + name, Hint: "m · asks first", Run: func() { m.deletePreset(name) }},
 	}
 }
 

@@ -153,6 +153,9 @@ func (m *Model) sidebarRow(item *Item, active bool) line {
 	if m.runner.Watches(app) {
 		l = append(l, styled(" ◉", th.dim))
 	}
+	if app.Optional {
+		l = append(l, styled(" optional", th.dim))
+	}
 	if hidden {
 		l = append(l, styled(" hidden", th.warn.Faint(true)))
 	}

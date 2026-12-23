@@ -53,6 +53,8 @@ type App struct {
 	// Brings names the compose services docker compose starts along with this one, by its depends_on.
 	// Compose sees to their order itself, so they count as started with the app rather than as waited for.
 	Brings []string
+	// Optional marks a compose service behind a profile that isn't active, which docker compose up leaves out.
+	Optional bool
 	// Watch runs the watch command, such as dotnet watch, even without --watch.
 	Watch bool
 	// Env holds NAME=value pairs set on the app's process, over any .env files the app reads itself.

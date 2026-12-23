@@ -86,6 +86,22 @@ func TestComposeServicesInSeveralFilesOfAFolderHaveTheirOwnIDs(t *testing.T) {
 	})
 }
 
+func TestComposeServicesBehindAnInactiveProfileAreOptional(t *testing.T) {
+	compose := "services:\n  web:\n    image: x\n  backup:\n    image: x\n    profiles: [backup]\n  tools:\n    image: x\n    profiles: [dev, tools]\n"
+	for env, want := range map[string][]string{"": {"backup", "tools"}, "COMPOSE_PROFILES=other,dev": {"backup"}, "COMPOSE_PROFILES=*": nil} {
+		root := repo(t, map[string]string{"compose.yml": compose, ".env": env})
+		var got []string
+		for _, app := range (Compose{}).Discover(root, []string{"compose.yml"}) {
+			if app.Optional {
+				got = append(got, app.Name)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%q: got %v, want %v", env, got, want)
+		}
+	}
+}
+
 func TestComposeServicesBringWhatTheyDependOn(t *testing.T) {
 	root := repo(t, map[string]string{"infra/compose.yml": "services:\n" +
 		"  web:\n    image: x\n    depends_on:\n      db: {condition: service_healthy}\n      cache: {condition: service_started, required: false}\n" +

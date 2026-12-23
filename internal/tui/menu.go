@@ -36,9 +36,12 @@ type MenuActions struct {
 }
 
 // SelectionMenu is what m offers: only things about the selected row.
-// A service gets its settings and its presets; a preset gets renamed or deleted.
+// A service gets its settings and its presets; a preset gets renamed or deleted. A compose file has nothing to change.
 func SelectionMenu(item *Item, state MenuState, actions MenuActions) []MenuEntry {
 	if item == nil {
+		return nil
+	}
+	if item.Type == PresetItem && item.ComposeFile {
 		return nil
 	}
 	if item.Type == PresetItem {
@@ -64,7 +67,7 @@ func SelectionMenu(item *Item, state MenuState, actions MenuActions) []MenuEntry
 		MenuEntry{Section: "Service", Key: "h", Label: "hidden from the list", Value: textfmt.OnOff(state.Hidden(app)), Run: func() { actions.ToggleHidden(app) }},
 		MenuEntry{Section: "Presets", Key: "p", Label: "add to a preset", Run: func() { actions.AddToPreset(app) }},
 	)
-	if item.Type == MemberItem {
+	if item.Type == MemberItem && !item.ComposeFile {
 		preset := item.Preset
 		entries = append(entries, MenuEntry{Section: "Presets", Key: "x", Label: "remove from " + preset, Run: func() { actions.RemoveFromPreset(preset, app) }})
 	}

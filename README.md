@@ -66,6 +66,7 @@ up                     # open the service list
 up --last              # open it and start what was running last time
 up --watch             # run .NET services under dotnet watch
 up start web api       # open it and start these services or presets
+up start compose.yml   # start everything `docker compose up` would
 up start --mode local  # use a named mode for this run
 up stop                # stop everything left running in the background
 up stop web api        # stop these services or presets
@@ -94,6 +95,7 @@ Without a terminal to draw in, such as in a script, `up start <targets>` prints 
 ## What it does
 
 - **Presets**: named groups of services you start together.
+- **Compose files**: a compose file with several services has a row of its own, which starts and stops what `docker compose up` would. Services behind a profile are marked optional and left out of it. `up start compose.yml` does the same.
 - **Dependencies**: a service can wait for others to be ready first.
 - **Background**: services keep running after the list is closed with `d`, or its terminal is closed, until `q` or `up stop`.
 - **Modes**: named sets of environment variables and dependencies per service, such as running against a local or a hosted API.

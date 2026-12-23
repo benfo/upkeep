@@ -51,6 +51,10 @@ func (m *Model) command(f frame, k key) {
 			m.showNotice("Select a service or preset first")
 			return
 		}
+		if f.selected.Type == PresetItem && f.selected.ComposeFile {
+			m.noticef("%s has no settings here · → lists its services", f.selected.Preset)
+			return
+		}
 		m.overlay = menuOverlay
 	case keys.combined.matches(k):
 		m.toggleCombined()

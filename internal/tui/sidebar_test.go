@@ -116,6 +116,29 @@ func TestListsAnExpandedPresetsServicesUnderIt(t *testing.T) {
 	}
 }
 
+func TestListsAComposeFileAsAWholeAfterThePresets(t *testing.T) {
+	db, backup := fixtures.App("compose:db", apps.Compose, "docker-compose.yml"), fixtures.App("compose:backup", apps.Compose, "docker-compose.yml")
+	backup.Optional = true
+	all := []apps.App{web, pg, db, backup}
+	expand := options(func(o *ListOptions) { o.Expanded["docker-compose.yml"] = true })
+	standup := settings(func(c *config.Config) { c.Presets.Set("standup", []string{web.ID}) })
+	items := BuildItems(all, standup, expand)
+	if got, want := outline(items)[:6], []string{"# Presets", "* standup", "# Compose files", "* docker-compose.yml", pg.ID, db.ID}; !slices.Equal(got, want) {
+		t.Fatalf("got %v", got)
+	}
+	if keys := menuKeys(&items[3]); len(keys) != 0 {
+		t.Fatalf("a compose file's row offers %v", keys)
+	}
+	if keys := menuKeys(&items[4]); slices.Contains(keys, "x") {
+		t.Fatal("offers to remove a service from a compose file")
+	}
+
+	named := settings(func(c *config.Config) { c.Presets.Set("docker-compose.yml", []string{web.ID}) })
+	if slices.Contains(outline(BuildItems(all, named, options(nil))), "# Compose files") {
+		t.Fatal("a preset with the file's name should take its place")
+	}
+}
+
 func TestFiltersPresetsAndServicesByNameCaseInsensitively(t *testing.T) {
 	items := BuildItems(allApps, settings(func(c *config.Config) {
 		c.Presets.Set("standup", []string{rs.ID})

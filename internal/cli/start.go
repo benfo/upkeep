@@ -41,7 +41,7 @@ func startCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "start [targets...]",
 		Short: "Open the service list and start a preset or app ids straight away",
-		Long:  "Open the service list and start a preset or app ids straight away.\nTargets are preset names or app ids (see `up ls`). With none, it opens the list as `up` does.",
+		Long:  "Open the service list and start a preset or app ids straight away.\nTargets are preset names, compose files or app ids (see `up ls`). With none, it opens the list as `up` does.",
 		RunE: func(_ *cobra.Command, requested []string) error {
 			return start(options, requested)
 		},
@@ -236,14 +236,22 @@ func chooseMode(r runner.Service, chosen []apps.App, mode string) bool {
 	return found
 }
 
-// resolveTargets turns preset names and app ids into apps, reporting any it doesn't know.
+// resolveTargets turns preset names, compose files and app ids into apps, reporting any it doesn't know.
 func resolveTargets(project *discovery.Project, targets []string) ([]apps.App, bool) {
+	files := apps.ComposeFiles(project.Apps)
 	var ids []string
 	for _, target := range targets {
 		if preset, ok := project.Config.Presets.Get(target); ok {
 			ids = append(ids, preset...)
-		} else {
+			continue
+		}
+		file := slices.IndexFunc(files, func(f apps.ComposeFile) bool { return f.Name == target })
+		if file < 0 {
 			ids = append(ids, target)
+			continue
+		}
+		for _, app := range files[file].Apps {
+			ids = append(ids, app.ID)
 		}
 	}
 

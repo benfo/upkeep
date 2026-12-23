@@ -105,6 +105,10 @@ func printProject(project *discovery.Project, status map[string]string) {
 			if app.Port != 0 {
 				port = cyan.Render(fmt.Sprintf("%-7s", fmt.Sprintf(":%d", app.Port)))
 			}
+			optional := ""
+			if app.Optional {
+				optional = dim.Render(" (optional)")
+			}
 			hidden := ""
 			if project.Config.IsHidden(app.ID) {
 				hidden = yellow.Render(" (hidden)")
@@ -113,11 +117,22 @@ func printProject(project *discovery.Project, status map[string]string) {
 			if mark, ok := status[app.ID]; ok {
 				running = "  " + mark
 			}
-			lipgloss.Printf("  %-*s  %s %s%s%s%s\n", idWidth, app.ID, port, dim.Render(app.Source), modes(app), hidden, running)
+			lipgloss.Printf("  %-*s  %s %s%s%s%s%s\n", idWidth, app.ID, port, dim.Render(app.Source), modes(app), optional, hidden, running)
 		}
 	}
 	if len(status) > 0 {
 		defer lipgloss.Printf("\n%s\n", dim.Render("`up` opens the service list · `up stop` stops what runs"))
+	}
+
+	if files := apps.ComposeFiles(project.Apps); len(files) > 0 {
+		lipgloss.Printf("\n%s\n", bold.Render("Compose files"))
+		for _, file := range files {
+			var names []string
+			for _, app := range file.Apps {
+				names = append(names, app.Name)
+			}
+			lipgloss.Printf("  %s  %s\n", green.Render(file.Name), dim.Render("starts "+strings.Join(names, ", ")))
+		}
 	}
 
 	if project.Config.Presets.Len() == 0 {

@@ -27,8 +27,10 @@ type Item struct {
 	// Label is a header's text, or an app row's name without what its header already says.
 	Label string
 	// Preset names the preset of a preset or member row.
-	Preset   string
-	Expanded bool
+	Preset string
+	// ComposeFile marks a preset row, and its members', as a compose file's: named after it and not the user's to change.
+	ComposeFile bool
+	Expanded    bool
 	// Apps are a preset's apps; App is a member's or app row's.
 	Apps []apps.App
 	App  apps.App
@@ -165,7 +167,12 @@ func compareApps(sort config.Sorting, usage map[string]config.Usage, options Lis
 	}
 }
 
-// BuildItems lays out the list: presets first, then the apps grouped and sorted as the view says.
+// composeFiles are the compose files to list; a preset with a file's name takes its place, as it does for up start.
+func composeFiles(all []apps.App, settings *config.Config) []apps.ComposeFile {
+	return slices.DeleteFunc(apps.ComposeFiles(all), func(f apps.ComposeFile) bool { return settings.Presets.Has(f.Name) })
+}
+
+// BuildItems lays out the list: presets first, then compose files as a whole, then the apps grouped and sorted as the view says.
 func BuildItems(all []apps.App, settings *config.Config, options ListOptions) []Item {
 	matches := func(text string) bool {
 		return strings.Contains(strings.ToLower(text), strings.ToLower(options.Filter))
@@ -186,6 +193,15 @@ func BuildItems(all []apps.App, settings *config.Config, options ListOptions) []
 		if len(presets) > 0 {
 			items = append(items, Item{Type: HeaderItem, Label: "Presets"})
 		}
+		addPreset := func(name string, members []apps.App, composeFile bool) {
+			expanded := options.Expanded[name]
+			items = append(items, Item{Type: PresetItem, Preset: name, Apps: members, Expanded: expanded, ComposeFile: composeFile})
+			if expanded {
+				for _, app := range members {
+					items = append(items, Item{Type: MemberItem, Preset: name, App: app, ComposeFile: composeFile})
+				}
+			}
+		}
 		for _, name := range presets {
 			ids, _ := settings.Presets.Get(name)
 			var members []apps.App
@@ -194,13 +210,16 @@ func BuildItems(all []apps.App, settings *config.Config, options ListOptions) []
 					members = append(members, app)
 				}
 			}
-			expanded := options.Expanded[name]
-			items = append(items, Item{Type: PresetItem, Preset: name, Apps: members, Expanded: expanded})
-			if expanded {
-				for _, app := range members {
-					items = append(items, Item{Type: MemberItem, Preset: name, App: app})
-				}
-			}
+			addPreset(name, members, false)
+		}
+
+		files := composeFiles(all, settings)
+		files = slices.DeleteFunc(files, func(f apps.ComposeFile) bool { return !matches(f.Name) })
+		if len(files) > 0 {
+			items = append(items, Item{Type: HeaderItem, Label: "Compose files"})
+		}
+		for _, file := range files {
+			addPreset(file.Name, file.Apps, true)
 		}
 	}
 

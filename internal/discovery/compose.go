@@ -36,6 +36,8 @@ func (Compose) Discover(root string, files []string) []apps.App {
 		}
 		composeArgs := []string{"docker", "compose"}
 		used, services := composeProject(root, file)
+		profiles, _ := environment(inRepo(root, path.Join(dir, ".env")))("COMPOSE_PROFILES")
+		active := strings.Split(profiles, ",")
 		for _, f := range used {
 			composeArgs = append(composeArgs, "-f", inRepo(root, f))
 		}
@@ -54,12 +56,14 @@ func (Compose) Discover(root string, files []string) []apps.App {
 			taken[id] = true
 			ids[service.name] = id
 			found = append(found, apps.App{
-				ID:      id,
-				Kind:    apps.Compose,
-				Name:    service.name,
-				Source:  file,
-				Cwd:     inRepo(root, dir),
-				Port:    publishedPort(service.ports),
+				ID:     id,
+				Kind:   apps.Compose,
+				Name:   service.name,
+				Source: file,
+				Cwd:    inRepo(root, dir),
+				Port:   publishedPort(service.ports),
+				Optional: len(service.profiles) > 0 && !slices.Contains(active, "*") &&
+					!slices.ContainsFunc(service.profiles, func(p string) bool { return slices.Contains(active, p) }),
 				Command: append(slices.Clone(composeArgs), "up", "-d", service.name),
 			})
 		}
@@ -110,6 +114,8 @@ type composeService struct {
 	runnable bool
 	// needs are the services its depends_on names, without those it can do without.
 	needs []string
+	// profiles are the profiles it belongs to; one with none always starts.
+	profiles []string
 }
 
 // composeProject reads a compose file with the override compose would add to it, and says which files those are.
@@ -151,11 +157,12 @@ func readCompose(root, file string, lookup func(string) (string, bool), services
 	for i := 0; i+1 < len(parsed.Services.Content); i += 2 {
 		name := parsed.Services.Content[i].Value
 		var definition struct {
-			Ports   yaml.Node `yaml:"ports"`
-			Build   yaml.Node `yaml:"build"`
-			Image   string    `yaml:"image"`
-			Extends yaml.Node `yaml:"extends"`
-			Needs   yaml.Node `yaml:"depends_on"`
+			Ports    yaml.Node `yaml:"ports"`
+			Build    yaml.Node `yaml:"build"`
+			Image    string    `yaml:"image"`
+			Extends  yaml.Node `yaml:"extends"`
+			Needs    yaml.Node `yaml:"depends_on"`
+			Profiles []string  `yaml:"profiles"`
 		}
 		_ = parsed.Services.Content[i+1].Decode(&definition)
 
@@ -175,6 +182,7 @@ func readCompose(root, file string, lookup func(string) (string, bool), services
 		if definition.Image != "" || definition.Build.Kind != 0 || definition.Extends.Kind != 0 {
 			service.runnable = true
 		}
+		service.profiles = append(service.profiles, definition.Profiles...)
 		for _, need := range neededServices(definition.Needs) {
 			if !slices.Contains(service.needs, need) {
 				service.needs = append(service.needs, need)
