@@ -915,6 +915,28 @@ func TestComposeServicesRunningElsewhereAreFoundWithoutAPort(t *testing.T) {
 	})
 }
 
+func TestDockerfileContainersLeftRunningAreFoundByName(t *testing.T) {
+	image := func(id string) apps.App {
+		app := fixtures.App(id, apps.Docker, "Dockerfile")
+		app.Image = &apps.Image{Name: "upkeep-" + app.Name}
+		return app
+	}
+	left, ours, stopped, taken := image("docker:left"), image("docker:ours"), image("docker:stopped"), image("docker:taken")
+	process := ports.NewOwner(2, "redis-server")
+	busy := map[string]*ports.Owner{taken.ID: &process}
+	addImageContainers(busy, []apps.App{web, left, ours, stopped, taken}, func(id string) bool { return id == ours.ID }, func() map[string]ports.Container {
+		return map[string]ports.Container{"upkeep-left": {ID: "l", Name: "upkeep-left"}, "upkeep-ours": {ID: "o", Name: "upkeep-ours"}, "upkeep-taken": {ID: "t", Name: "upkeep-taken"}}
+	})
+	if owner := busy[left.ID]; len(busy) != 2 || owner == nil || owner.Describe() != "container upkeep-left" || busy[taken.ID] != &process {
+		t.Fatalf("got %+v", busy)
+	}
+
+	addImageContainers(busy, []apps.App{web}, func(string) bool { return false }, func() map[string]ports.Container {
+		t.Error("asked Docker with no Dockerfile service to place")
+		return nil
+	})
+}
+
 func TestSStopsAPortlessComposeServiceRunningElsewhereAfterAsking(t *testing.T) {
 	worker := composeApp("compose:worker", "compose.yml", 0)
 	sc := newScreen(t, worker, web)

@@ -32,8 +32,13 @@ func (a *App) NextMode(name string) string {
 	return a.Modes[(i+1)%len(a.Modes)].Name
 }
 
-// EnvIn is the environment the app runs with in the named mode: the mode's after the app's own, so the mode wins.
+// EnvIn is the environment the app runs with in the named mode: its terminal's, then what is set for the app.
 func (a *App) EnvIn(mode string) []string {
+	return append(slices.Clone(a.Terminal), a.OwnEnvIn(mode)...)
+}
+
+// OwnEnvIn is what is set for the app itself in the named mode: the mode's env after the app's own, so the mode wins.
+func (a *App) OwnEnvIn(mode string) []string {
 	m, _ := a.ModeNamed(mode)
 	return append(slices.Clone(a.Env), m.Env...)
 }

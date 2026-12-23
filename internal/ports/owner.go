@@ -175,6 +175,17 @@ func ComposeContainers(compose []string, dir string) map[string]Container {
 	return ContainersFromComposePs(string(out))
 }
 
+// NamedContainers are the running containers by name.
+func NamedContainers() map[string]Container {
+	byName := map[string]Container{}
+	for _, line := range strings.Split(output("docker", "ps", "--format", "{{.ID}}\t{{.Names}}"), "\n") {
+		if id, name, ok := strings.Cut(strings.TrimSpace(line), "\t"); ok {
+			byName[name] = Container{ID: id, Name: name}
+		}
+	}
+	return byName
+}
+
 // FindOwners finds the process listening on each port. Ports nothing listens on, or that the platform's tools can't place, are left out.
 func FindOwners(ports []int) map[int]*Owner {
 	owners := map[int]*Owner{}

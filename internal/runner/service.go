@@ -35,7 +35,7 @@ type Snapshot struct {
 	Ports map[string]int
 	// Scripts are the scripts running now, by ScriptKey.
 	Scripts map[string]bool
-	// PIDs are the processes of the apps running now. Compose services have none: they run in containers.
+	// PIDs are the processes of the apps running now. Those in containers have none.
 	PIDs map[string]int
 	// WatchAll is --watch: every app that can runs under its watch command unless chosen otherwise.
 	WatchAll bool
@@ -60,7 +60,7 @@ func (r *Runner) Snapshot() Snapshot {
 		snapshot.Scripts[key] = true
 	}
 	for id, entry := range r.running {
-		if entry.app.Kind != apps.Compose {
+		if entry.app.Kind != apps.Compose && entry.app.Kind != apps.Docker {
 			snapshot.PIDs[id] = entry.command.Process.Pid
 		}
 	}

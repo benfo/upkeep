@@ -469,6 +469,7 @@ func (m *Model) checkBusy(scheduled bool) tea.Cmd {
 			busy[app.ID] = owners[app.Port]
 		}
 		addComposeContainers(busy, list, r.Active, ports.ComposeContainers)
+		addImageContainers(busy, list, r.Active, ports.NamedContainers)
 		return busyMsg{busy: busy, scheduled: scheduled}
 	}
 }
@@ -480,7 +481,7 @@ func addComposeContainers(busy map[string]*ports.Owner, list []apps.App, active 
 	var unplaced []apps.App
 	for _, app := range list {
 		owner := busy[app.ID]
-		if app.ComposeBase() != nil && !active(app.ID) && (owner == nil || owner.Docker && owner.Container == nil) {
+		if app.ComposeBase() != nil && !active(app.ID) && unplacedOwner(owner) {
 			unplaced = append(unplaced, app)
 		}
 	}
@@ -505,6 +506,28 @@ func addComposeContainers(busy map[string]*ports.Owner, list []apps.App, active 
 
 	for _, app := range unplaced {
 		if container, ok := projects[file(app)][app.Name]; ok {
+			busy[app.ID] = ports.ContainerOwner(container)
+		}
+	}
+}
+
+// unplacedOwner reports whether nothing is known to hold the app's port, or only that Docker does.
+func unplacedOwner(owner *ports.Owner) bool {
+	return owner == nil || owner.Docker && owner.Container == nil
+}
+
+// addImageContainers marks the Dockerfile services whose container runs without upkeep following it,
+// such as one left behind when upkeep was killed.
+func addImageContainers(busy map[string]*ports.Owner, list []apps.App, active func(id string) bool, running func() map[string]ports.Container) {
+	var containers map[string]ports.Container
+	for _, app := range list {
+		if app.Kind != apps.Docker || active(app.ID) || !unplacedOwner(busy[app.ID]) {
+			continue
+		}
+		if containers == nil {
+			containers = running()
+		}
+		if container, ok := containers[app.Image.Name]; ok {
 			busy[app.ID] = ports.ContainerOwner(container)
 		}
 	}

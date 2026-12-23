@@ -20,7 +20,7 @@ type Source interface {
 }
 
 // Sources are every kind of app upkeep looks for.
-var Sources = []Source{Dotnet{}, Node{}, Compose{}, Procfile{}}
+var Sources = []Source{Dotnet{}, Node{}, Compose{}, Dockerfile{}, Procfile{}}
 
 // Project is a repo with the apps found in it and its settings.
 type Project struct {
@@ -92,7 +92,7 @@ func discoverAll(root string, files []string) []apps.App {
 		wg.Go(func() { results[i] = source.Discover(root, files) })
 	}
 	wg.Wait()
-	return slices.Concat(results...)
+	return withoutTwins(slices.Concat(results...))
 }
 
 // matching keeps the files whose path passes the test.

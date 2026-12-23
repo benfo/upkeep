@@ -13,17 +13,19 @@ const (
 	Dotnet   Kind = "dotnet"
 	Node     Kind = "node"
 	Compose  Kind = "compose"
+	Docker   Kind = "docker"
 	Procfile Kind = "procfile"
 	Custom   Kind = "custom"
 )
 
 // Kinds lists every kind in the order they are shown.
-var Kinds = []Kind{Dotnet, Node, Compose, Procfile, Custom}
+var Kinds = []Kind{Dotnet, Node, Compose, Docker, Procfile, Custom}
 
 var labels = map[Kind]string{
 	Dotnet:   ".NET",
 	Node:     "Node",
 	Compose:  "Compose",
+	Docker:   "Dockerfile",
 	Procfile: "Procfile",
 	Custom:   "Custom",
 }
@@ -42,7 +44,7 @@ type App struct {
 	// Source is the repo-relative path of the file the app was found in.
 	Source string
 	Cwd    string
-	// Port is known up front for .NET and compose apps, 0 when unknown; Node apps announce theirs in their output.
+	// Port is known up front for .NET, compose and Dockerfile apps, 0 when unknown; Node apps announce theirs in their output.
 	Port         int
 	Command      []string
 	WatchCommand []string
@@ -52,11 +54,16 @@ type App struct {
 	Watch bool
 	// Env holds NAME=value pairs set on the app's process, over any .env files the app reads itself.
 	Env []string
+	// Terminal is the environment of the terminal the app was started from, under its own Env,
+	// when that isn't the environment of the process running it.
+	Terminal []string
 	// Modes are named ways to run the app; Mode is the one chosen, and the first is used when it names none.
 	Modes []Mode
 	Mode  string
 	// Scripts are one-off commands run in the app's folder, such as a package's build or lint script.
 	Scripts []Script
+	// Image is set for Dockerfile apps, which are run from it rather than from Command.
+	Image *Image
 }
 
 // Script is a one-off command an app offers beside the one that runs it.

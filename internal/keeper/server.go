@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
-	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -294,7 +293,7 @@ func (s *server) run(req request) error {
 func inEnvironment(list []apps.App, environment []string) []apps.App {
 	placed := make([]apps.App, len(list))
 	for i, app := range list {
-		app.Env = append(slices.Clone(environment), app.Env...)
+		app.Terminal = environment
 		placed[i] = app
 	}
 	return placed

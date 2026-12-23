@@ -62,8 +62,9 @@ type Runner struct {
 	running     map[string]*running
 	states      map[string]State
 	// changed is closed and replaced whenever a state changes, waking anything waiting on one.
-	changed        chan struct{}
-	startedCompose map[string]apps.App
+	changed chan struct{}
+	// inContainers are the started apps that run in a container, which outlives the process upkeep follows it with.
+	inContainers map[string]apps.App
 	// stoppingIDs are apps being stopped on purpose, so their exit isn't reported as a crash.
 	stoppingIDs map[string]bool
 	stopping    bool
@@ -86,7 +87,7 @@ func New(options Options) *Runner {
 		modeChoices:    map[string]string{},
 		states:         map[string]State{},
 		changed:        make(chan struct{}),
-		startedCompose: map[string]apps.App{},
+		inContainers:   map[string]apps.App{},
 		stoppingIDs:    map[string]bool{},
 		watchChoices:   map[string]bool{},
 		announcedPorts: map[string]int{},
@@ -270,15 +271,15 @@ func (r *Runner) StopApp(app apps.App) {
 	r.mu.Lock()
 	r.stoppingIDs[app.ID] = true
 	entry := r.running[app.ID]
-	_, wasCompose := r.startedCompose[app.ID]
-	delete(r.startedCompose, app.ID)
+	_, inContainer := r.inContainers[app.ID]
+	delete(r.inContainers, app.ID)
 	r.mu.Unlock()
 
 	if entry != nil {
-		entry.kill()
+		entry.end()
 	}
-	if wasCompose {
-		composeStop(app)
+	if inContainer {
+		stopContainer(app)
 	}
 
 	r.mu.Lock()
@@ -300,9 +301,9 @@ func (r *Runner) Stop() {
 	for _, entry := range r.running {
 		entries = append(entries, entry)
 	}
-	var composed []apps.App
-	for _, app := range r.startedCompose {
-		composed = append(composed, app)
+	var contained []apps.App
+	for _, app := range r.inContainers {
+		contained = append(contained, app)
 	}
 	var scripts []*runningScript
 	for _, entry := range r.scripts {
@@ -312,14 +313,14 @@ func (r *Runner) Stop() {
 
 	var wg sync.WaitGroup
 	for _, entry := range entries {
-		wg.Go(entry.kill)
+		wg.Go(entry.end)
 	}
 	for _, entry := range scripts {
 		wg.Go(entry.kill)
 	}
 	wg.Wait()
-	for _, app := range composed {
-		wg.Go(func() { composeStop(app) })
+	for _, app := range contained {
+		wg.Go(func() { stopContainer(app) })
 	}
 	wg.Wait()
 }
@@ -345,10 +346,19 @@ func (r *Runner) startOne(app apps.App) {
 			return
 		}
 		r.mu.Lock()
-		r.startedCompose[app.ID] = app
+		r.inContainers[app.ID] = app
 		r.mu.Unlock()
 		logs := append(composeBase(app), "logs", "-f", "--no-log-prefix", "--tail", "20", app.Name)
 		r.track(app, proc.Command(logs, false, app.Cwd))
+		return
+	}
+
+	if app.Kind == apps.Docker {
+		r.mu.Lock()
+		r.inContainers[app.ID] = app
+		r.mu.Unlock()
+		mode := r.ModeOf(app)
+		r.track(app, proc.Command([]string{app.ImageLine(mode)}, true, app.Cwd, app.EnvIn(mode)...))
 		return
 	}
 
@@ -505,13 +515,28 @@ func (e *running) kill() {
 	<-e.done
 }
 
+// end stops the app the way its kind needs. A Dockerfile's container is stopped first, which ends the docker run
+// following it: killing that would leave the container running on Windows, and elsewhere wait on one that ignores the signal.
+// Before the container exists, while the image builds, there is only the process to kill.
+func (e *running) end() {
+	if e.app.Kind == apps.Docker {
+		stopContainer(e.app)
+	}
+	e.kill()
+}
+
 // composeBase is the "compose -f <file>" part of a compose app's command: ["docker", "compose", "-f", <file>, "up", "-d", <service>],
 // with a second -f when the file has an override.
 func composeBase(app apps.App) []string {
 	return app.ComposeBase()
 }
 
-func composeStop(app apps.App) {
+// stopContainer stops the container the app runs in. Stopping one that is gone already does nothing.
+func stopContainer(app apps.App) {
+	if app.Kind == apps.Docker {
+		_ = proc.Command([]string{"docker", "stop", app.Image.Name}, false, app.Cwd).Run()
+		return
+	}
 	_ = proc.Command(append(composeBase(app), "stop", app.Name), false, app.Cwd).Run()
 }
 

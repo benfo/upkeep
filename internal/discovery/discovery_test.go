@@ -86,6 +86,56 @@ func TestComposeReadsPortsSetThroughVariables(t *testing.T) {
 	})
 }
 
+func TestDockerfilesAreServicesUnlessSomethingElseRunsThem(t *testing.T) {
+	from := "FROM alpine\n"
+	contents := map[string]string{
+		"Dockerfile":                     from + "EXPOSE 8080/tcp 53/udp 9090\n",
+		"services/api/Dockerfile":        from,
+		"services/api/Dockerfile.dev":    from + "EXPOSE 81\n",
+		"docker/web.Dockerfile":          from,
+		"docker/Dockerfile.dockerignore": "x",
+		"docker/Dockerfile.txt":          "notes, not a build",
+		".devcontainer/Dockerfile":       from,
+		"built/short/Dockerfile":         from,
+		"built/long/ci/Dockerfile.x":     from,
+		"built/compose.yml":              "services:\n  a:\n    build: ./short\n  b:\n    build:\n      context: long\n      dockerfile: ci/Dockerfile.x\n",
+		"node/Dockerfile":                from,
+		"node/package.json":              `{"name": "node", "scripts": {"dev": "x"}}`,
+		"dotnet/Dockerfile":              from,
+		"dotnet/Api.csproj":              `<Project Sdk="Microsoft.NET.Sdk.Web"></Project>`,
+	}
+	root := repo(t, contents)
+	found := discoverAll(root, slices.Sorted(maps.Keys(contents)))
+	found = slices.DeleteFunc(found, func(a apps.App) bool { return a.Kind != apps.Docker })
+
+	assertIDsAndPorts(t, found, []string{
+		"docker:Dockerfile 8080", "docker:docker/web.Dockerfile 0", "docker:services/api 0", "docker:services/api/Dockerfile.dev 81",
+	})
+	names := map[string]bool{}
+	for _, app := range found {
+		names[app.Image.Name] = true
+	}
+	if len(names) != len(found) {
+		t.Fatalf("image names clash: %v", names)
+	}
+}
+
+func TestExposedPortsAreTheFinalStages(t *testing.T) {
+	for name, c := range map[string]struct {
+		text string
+		want []int
+	}{
+		"only the final stage":   {"FROM node AS build\nEXPOSE 1\nFROM nginx\nexpose 2 \\\n  3\n", []int{2, 3}},
+		"inherited from a stage": {"FROM --platform=linux/amd64 node AS Base\nENV PORT 4\nEXPOSE 5\nFROM base\nEXPOSE $PORT\n", []int{5, 4}},
+		"set through variables":  {"ARG PORT=6\nFROM node\nARG PORT\nENV OTHER=\"7\"\nEXPOSE ${PORT} ${OTHER}/tcp ${NONE:-8}\n", []int{6, 7, 8}},
+		"none":                   {"# EXPOSE 9\nFROM node\n", nil},
+	} {
+		if got, ok := exposedPorts(c.text); !ok || !slices.Equal(got, c.want) {
+			t.Errorf("%s: got %v (%v), want %v", name, got, ok, c.want)
+		}
+	}
+}
+
 func TestNodePicksTheScriptAndTheNearestLockfilesManager(t *testing.T) {
 	root := repo(t, map[string]string{
 		"pnpm-lock.yaml":          "",

@@ -71,6 +71,8 @@ func composeBases(files []string) []string {
 type composeService struct {
 	name  string
 	ports []any
+	// dockerfile is the repo-relative path of the Dockerfile it builds, empty when it builds none.
+	dockerfile string
 }
 
 // composeProject reads a compose file with the override compose would add to it, and says which files those are.
@@ -90,14 +92,14 @@ func composeProject(root, file string) ([]string, []composeService) {
 	lookup := environment(inRepo(root, path.Join(dirOf(file), ".env")))
 	var services []composeService
 	for _, f := range files {
-		services = readCompose(inRepo(root, f), lookup, services)
+		services = readCompose(root, f, lookup, services)
 	}
 	return files, services
 }
 
 // readCompose adds the file's services to those of the files before it, in the file's order.
-func readCompose(file string, lookup func(string) (string, bool), services []composeService) []composeService {
-	data, err := os.ReadFile(file)
+func readCompose(root, file string, lookup func(string) (string, bool), services []composeService) []composeService {
+	data, err := os.ReadFile(inRepo(root, file))
 	if err != nil {
 		return services
 	}
@@ -113,6 +115,7 @@ func readCompose(file string, lookup func(string) (string, bool), services []com
 		name := parsed.Services.Content[i].Value
 		var definition struct {
 			Ports yaml.Node `yaml:"ports"`
+			Build yaml.Node `yaml:"build"`
 		}
 		_ = parsed.Services.Content[i+1].Decode(&definition)
 
@@ -129,8 +132,31 @@ func readCompose(file string, lookup func(string) (string, bool), services []com
 		if definition.Ports.Tag != "!reset" {
 			service.ports = append(service.ports, readPorts(definition.Ports, lookup)...)
 		}
+		if dockerfile := builtDockerfile(definition.Build, dirOf(file), lookup); dockerfile != "" {
+			service.dockerfile = dockerfile
+		}
 	}
 	return services
+}
+
+// builtDockerfile is the repo-relative path of the Dockerfile a service's build names, or empty when it has none.
+func builtDockerfile(node yaml.Node, dir string, lookup func(string) (string, bool)) string {
+	if node.Kind == 0 {
+		return ""
+	}
+	var build struct {
+		Context    string `yaml:"context"`
+		Dockerfile string `yaml:"dockerfile"`
+		Inline     string `yaml:"dockerfile_inline"`
+	}
+	// The short form is just the context.
+	if node.Decode(&build.Context) != nil && node.Decode(&build) != nil || build.Inline != "" {
+		return ""
+	}
+	if build.Dockerfile == "" {
+		build.Dockerfile = "Dockerfile"
+	}
+	return path.Join(dir, interpolate(build.Context, lookup), interpolate(build.Dockerfile, lookup))
 }
 
 // readPorts reads a ports list with its variables filled in.
