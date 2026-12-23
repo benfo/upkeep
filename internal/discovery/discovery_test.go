@@ -69,6 +69,23 @@ func TestComposeMergesTheOverrideIntoTheFileItBelongsTo(t *testing.T) {
 	}
 }
 
+func TestComposeServicesInSeveralFilesOfAFolderHaveTheirOwnIDs(t *testing.T) {
+	contents := map[string]string{
+		"compose.dev.yml":          "services:\n  db:\n    image: x\n    ports: [\"5434:5432\"]\n  api:\n    ports: [\"5001:80\"]\n  mail:\n    image: x\n",
+		"compose.yml":              "services:\n  db:\n    image: x\n    ports: [\"5433:5432\"]\n  api:\n    build: .\n",
+		"docker-compose.yml":       "services:\n  db:\n    image: x\n  old:\n    image: x\n",
+		"infra/compose.a.yml":      "services:\n  db:\n    image: x\n",
+		"infra/compose.b.yml":      "services:\n  db:\n    extends: {file: compose.a.yml, service: db}\n",
+		"tools/docker-compose.yml": "services:\n  db:\n    image: x\n",
+	}
+	assertIDsAndPorts(t, Compose{}.Discover(repo(t, contents), slices.Sorted(maps.Keys(contents))), []string{
+		// docker-compose.yml is passed over for compose.yml, and compose.dev.yml only adjusts api.
+		"compose:db 5433", "compose:api 0", "compose:tools:db 0",
+		"compose:compose.dev.yml:db 5434", "compose:mail 0",
+		"compose:infra:db 0", "compose:infra:compose.b.yml:db 0",
+	})
+}
+
 func TestComposeReadsPortsSetThroughVariables(t *testing.T) {
 	t.Setenv("UPKEEP_TEST_SHELL", "6001")
 	root := repo(t, map[string]string{

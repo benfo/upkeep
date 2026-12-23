@@ -21,7 +21,7 @@ upkeep does that part for you:
 
 - .NET web projects (`.csproj`)
 - `package.json` packages with a `dev`, `start`, `serve` or `develop` script, run with the package manager named by `packageManager` or the lockfile
-- Docker Compose services, with the `docker-compose.override.yml` beside the file applied
+- Docker Compose services, with the `docker-compose.override.yml` beside the file applied. When another compose file in the folder has the same service, such as `compose.dev.yml`, that one is listed with its file name, as `compose:compose.dev.yml:db`
 - Dockerfiles, built from their own folder and run with the ports they expose. One that a compose service builds, or that sits beside a .NET or Node service, is left out. If a Dockerfile exposes no port, set `port` for it under `overrides`
 - Procfile entries
 - Anything else you add under `custom` in `.upkeep.json`

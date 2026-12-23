@@ -26,20 +26,30 @@ var (
 type Compose struct{}
 
 func (Compose) Discover(root string, files []string) []apps.App {
-	return eachFile(composeBases(files), func(file string) []apps.App {
+	var found []apps.App
+	taken := map[string]bool{}
+	for _, file := range composeBases(files) {
 		dir := dirOf(file)
+		prefix := "compose:"
+		if dir != "." {
+			prefix += dir + ":"
+		}
 		composeArgs := []string{"docker", "compose"}
 		used, services := composeProject(root, file)
 		for _, f := range used {
 			composeArgs = append(composeArgs, "-f", inRepo(root, f))
 		}
 
-		var found []apps.App
 		for _, service := range services {
-			id := "compose:" + service.name
-			if dir != "." {
-				id = "compose:" + dir + ":" + service.name
+			id := prefix + service.name
+			if taken[id] {
+				// Another file in the folder has the service too. One that only adjusts it can't run on its own.
+				if !service.runnable {
+					continue
+				}
+				id = prefix + path.Base(file) + ":" + service.name
 			}
+			taken[id] = true
 			found = append(found, apps.App{
 				ID:      id,
 				Kind:    apps.Compose,
@@ -50,21 +60,32 @@ func (Compose) Discover(root string, files []string) []apps.App {
 				Command: append(slices.Clone(composeArgs), "up", "-d", service.name),
 			})
 		}
-		return found
-	})
+	}
+	return found
 }
 
-// composeBases are the compose files that stand on their own: all but the overrides of a default file beside them.
+// composeBases are the compose files that stand on their own, those with a default name first. Beside a default file,
+// its overrides are left out, and so are the default files compose passes over for it.
 func composeBases(files []string) []string {
-	hasDefault := map[string]bool{}
+	// chosen is the default file compose uses in each folder, by its place in composeDefaults.
+	chosen := map[string]int{}
 	for _, file := range files {
-		if slices.Contains(composeDefaults, path.Base(file)) {
-			hasDefault[dirOf(file)] = true
+		rank := slices.Index(composeDefaults, path.Base(file))
+		if best, ok := chosen[dirOf(file)]; rank >= 0 && (!ok || rank < best) {
+			chosen[dirOf(file)] = rank
 		}
 	}
-	return matching(files, func(file string) bool {
-		return composeFile.MatchString(file) && !(slices.Contains(composeOverrides, path.Base(file)) && hasDefault[dirOf(file)])
-	})
+	var defaults, others []string
+	for _, file := range matching(files, composeFile.MatchString) {
+		best, hasDefault := chosen[dirOf(file)]
+		switch rank := slices.Index(composeDefaults, path.Base(file)); {
+		case rank >= 0 && rank == best:
+			defaults = append(defaults, file)
+		case rank < 0 && !(hasDefault && slices.Contains(composeOverrides, path.Base(file))):
+			others = append(others, file)
+		}
+	}
+	return append(defaults, others...)
 }
 
 // composeService is what upkeep reads of a service in a compose file.
@@ -73,6 +94,8 @@ type composeService struct {
 	ports []any
 	// dockerfile is the repo-relative path of the Dockerfile it builds, empty when it builds none.
 	dockerfile string
+	// runnable is whether it says what to run: an image, a build, or another service it extends.
+	runnable bool
 }
 
 // composeProject reads a compose file with the override compose would add to it, and says which files those are.
@@ -114,8 +137,10 @@ func readCompose(root, file string, lookup func(string) (string, bool), services
 	for i := 0; i+1 < len(parsed.Services.Content); i += 2 {
 		name := parsed.Services.Content[i].Value
 		var definition struct {
-			Ports yaml.Node `yaml:"ports"`
-			Build yaml.Node `yaml:"build"`
+			Ports   yaml.Node `yaml:"ports"`
+			Build   yaml.Node `yaml:"build"`
+			Image   string    `yaml:"image"`
+			Extends yaml.Node `yaml:"extends"`
 		}
 		_ = parsed.Services.Content[i+1].Decode(&definition)
 
@@ -131,6 +156,9 @@ func readCompose(root, file string, lookup func(string) (string, bool), services
 		}
 		if definition.Ports.Tag != "!reset" {
 			service.ports = append(service.ports, readPorts(definition.Ports, lookup)...)
+		}
+		if definition.Image != "" || definition.Build.Kind != 0 || definition.Extends.Kind != 0 {
+			service.runnable = true
 		}
 		if dockerfile := builtDockerfile(definition.Build, dirOf(file), lookup); dockerfile != "" {
 			service.dockerfile = dockerfile
