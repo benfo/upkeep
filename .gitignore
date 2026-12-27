@@ -4,3 +4,4 @@ node_modules
 /up.exe
 /demo/out.gif
 /website/.astro
+/.upkeep.json
