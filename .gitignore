@@ -3,3 +3,4 @@ node_modules
 /up
 /up.exe
 /demo/out.gif
+/website/.astro

@@ -1,0 +1,214 @@
+---
+import { Image } from 'astro:assets'
+import '@fontsource-variable/schibsted-grotesk'
+import '@fontsource/commit-mono/400.css'
+import '../styles/site.css'
+import menu from '../../../docs/screenshots/menu.png'
+import palette from '../../../docs/screenshots/palette.png'
+
+const base = import.meta.env.BASE_URL
+const repo = 'https://github.com/benfo/upkeep'
+const title = "upkeep: run a project's services from one terminal"
+const description =
+  'upkeep finds the services in your repo, starts the ones you pick in the right order, and shows their status and logs on one screen. For Windows, macOS and Linux.'
+
+const installs = [
+  { system: 'Windows', shell: 'PowerShell', command: 'irm https://raw.githubusercontent.com/benfo/upkeep/main/install.ps1 | iex' },
+  { system: 'macOS and Linux', shell: 'Terminal', command: 'curl -fsSL https://raw.githubusercontent.com/benfo/upkeep/main/install.sh | sh' },
+]
+
+const found = [
+  { file: 'src/Acme.Api/Acme.Api.csproj', note: '.NET web projects', kind: 'dotnet', name: 'Acme.Api' },
+  { file: 'web/package.json', note: 'A dev, start, serve or develop script', kind: 'node', name: 'web' },
+  { file: 'docker-compose.yml', note: 'Docker Compose services', kind: 'compose', name: 'pg' },
+  { file: 'Procfile', note: 'Procfile entries', kind: 'procfile', name: 'worker' },
+  { file: '.upkeep.json', note: 'Any other command you add', kind: 'custom', name: 'docs' },
+]
+
+const config = `{
+  "presets": {
+    "backend": ["dotnet:Acme.Api", "compose:pg"]
+  },
+  "custom": [
+    {
+      "id": "docs",
+      "command": "mkdocs serve -a localhost:$PORT",
+      "port": 8000
+    }
+  ],
+  "overrides": {
+    "node:web": { "dependsOn": ["dotnet:Acme.Api"] }
+  }
+}`
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={Astro.url.origin + base} />
+    <link rel="icon" type="image/svg+xml" href={`${base}favicon.svg`} />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={Astro.url.origin + base} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content={`${Astro.url.origin}${base}demo.png`} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script is:inline>
+      // benfourie.com is on the same origin and keeps its theme choice under this key.
+      ;(() => {
+        let stored = null
+        try { stored = localStorage.getItem('theme') } catch {}
+        const dark = stored ? stored === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches
+        document.documentElement.classList.toggle('dark', dark)
+      })()
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="bar">
+      <a class="name" href={base}>upkeep</a>
+      <nav aria-label="Page">
+        <a href="#install">Install</a>
+        <a href={repo}>GitHub</a>
+      </nav>
+    </header>
+
+    <main id="main">
+      <section class="intro">
+        <h1>Run your whole project from one terminal</h1>
+        <p class="lead">
+          upkeep finds the services in your repo, starts the ones you pick in the right order, and shows their status and logs on one screen.
+        </p>
+      </section>
+
+      <video
+        id="demo"
+        class="screen"
+        width="1300"
+        height="760"
+        poster={`${base}demo.png`}
+        src={`${base}demo.mp4`}
+        controls
+        muted
+        loop
+        playsinline
+        preload="metadata"
+        aria-label="A recording of upkeep: up start shop starts a storefront, an API and a worker and shows their logs together. The list is closed, and running up again brings it back with the services still running."
+      ></video>
+
+      <section id="install" class="install">
+        <h2>Install</h2>
+        <div class="commands">
+          {installs.map(({ system, shell, command }) => (
+            <div class="command">
+              <h3>{system} <span>{shell}</span></h3>
+              <div class="line">
+                <code tabindex="0" role="region" aria-label={`${system} install command`}>{command}</code>
+                <button type="button" data-copy={command} aria-label={`Copy the ${system} install command`}>Copy</button>
+              </div>
+            </div>
+          ))}
+        </div>
+        <p>
+          Then run <code>up</code> in a repo. The script checks the download against the release's checksums. You can also take an archive from the <a href={`${repo}/releases/latest`}>latest release</a>.
+        </p>
+        <p id="copied" class="visually-hidden" role="status"></p>
+      </section>
+
+      <section>
+        <h2>It reads the files you already have</h2>
+        <p class="lead">There's no list of services to write. Run <code>up</code> and these are ready to start.</p>
+        <ul class="found">
+          {found.map(({ file, note, kind, name }) => (
+            <li class={kind}>
+              <div class="file"><code>{file}</code><span>{note}</span></div>
+              <div class="wire" aria-hidden="true"></div>
+              <div class="service"><code><span>{kind === 'custom' ? '' : `${kind}:`}</span>{name}</code></div>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section>
+        <h2>Close it and your services keep running</h2>
+        <p class="lead">
+          Press <kbd>d</kbd> to close the list and get your terminal back. Run <code>up</code> again from any terminal and the list returns, with everything logged while it was closed. <kbd>q</kbd> or <code>up stop</code> stops it all.
+        </p>
+      </section>
+
+      <section>
+        <h2>While you work</h2>
+        <dl class="features">
+          <div><dt>Presets</dt><dd>Name a group of services and start them together with <code>up start backend</code>.</dd></div>
+          <div><dt>Start order</dt><dd>A service can wait until the ones it depends on are ready.</dd></div>
+          <div><dt>Modes</dt><dd>Switch a service between sets of environment variables, such as a local or a hosted API.</dd></div>
+          <div><dt>Logs</dt><dd>Read one service or all of them together, filter by level, and copy the lines you need.</dd></div>
+          <div><dt>Ports</dt><dd>See when a port is taken and by what, and free it from the list.</dd></div>
+          <div><dt>Leftover containers</dt><dd>Spot a compose service that is still running from earlier, and stop it.</dd></div>
+        </dl>
+        <div class="shots">
+          <figure>
+            <div class="crop"><Image src={palette} alt="Typing run in the command palette lists matching scripts and settings." widths={[650, 1300]} sizes="(min-width: 60rem) 42rem, 112vw" /></div>
+            <figcaption>Press <kbd>:</kbd> to find any service or action by name.</figcaption>
+          </figure>
+          <figure>
+            <div class="crop"><Image src={menu} alt="The menu for the storefront service, with its mode, scripts and presets." widths={[650, 1300]} sizes="(min-width: 60rem) 42rem, 112vw" /></div>
+            <figcaption>Press <kbd>m</kbd> to change a service's mode or run one of its scripts.</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section class="configure">
+        <div>
+          <h2>Configure what it can't guess</h2>
+          <p>
+            Presets, start order and extra commands live in <code>.upkeep.json</code> at the root of the repo. upkeep writes most of it for you from the settings menu, and reloads it when you save.
+          </p>
+          <p><a href={`${repo}#readme`}>Read the full guide on GitHub</a></p>
+        </div>
+        <pre tabindex="0" role="region" aria-label="Example .upkeep.json"><code>{config}</code></pre>
+      </section>
+    </main>
+
+    <footer>
+      <p>Made by <a href="/">Ben Fourie</a></p>
+      <nav aria-label="Project">
+        <a href={repo}>Source</a>
+        <a href={`${repo}/releases`}>Releases</a>
+        <a href={`${repo}/issues`}>Report a problem</a>
+      </nav>
+    </footer>
+
+    <script>
+      const demo = document.querySelector<HTMLVideoElement>('#demo')
+      if (demo && !matchMedia('(prefers-reduced-motion: reduce)').matches) demo.play().catch(() => {})
+
+      const status = document.querySelector('#copied')
+      for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy]')) {
+        let timer = 0
+        button.addEventListener('click', async () => {
+          let message = 'Copied'
+          try {
+            await navigator.clipboard.writeText(button.dataset.copy ?? '')
+          } catch {
+            // Without clipboard access, select the command so it can be copied by hand.
+            const command = button.previousElementSibling
+            if (command) getSelection()?.selectAllChildren(command)
+            message = 'Selected'
+          }
+          button.textContent = message
+          if (status) status.textContent = `${message} the install command`
+          clearTimeout(timer)
+          timer = window.setTimeout(() => {
+            button.textContent = 'Copy'
+            if (status) status.textContent = ''
+          }, 2000)
+        })
+      }
+    </script>
+  </body>
+</html>
